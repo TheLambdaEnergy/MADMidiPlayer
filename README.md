@@ -19,6 +19,12 @@
 会打开图形启动器：左边选曲子，右边给每条轨道选区域，点「▶ 播放」。
 绑定点按文件名存进 `presets.ini`，**下次打开同一首曲子自动恢复，不用再点**。
 
+左侧还有两个按曲子记住的开关：
+
+- **调**：文件有调号就自动填，没写就手填（`Gb` / `F#` / `Am`）；
+- **鼓谱区大小**：`自动` / `4×4（16 格）` / `5×5（25 格）` / `6×6（36 格）` / `7×7（49 格）`。
+  「自动」= 按这条鼓轨实际用到的音域挑最小规格。
+
 也可以走命令行（首次需要 .venv，见下）：
 
 ```powershell
@@ -227,6 +233,30 @@ OCR A Extended，字体里没有字形，就画成了「豆腐块」——当时
 DPI 感知必须在**创建第一个窗口之前**声明。现在 `run_launcher()` 和 `main()` 一进来
 就调用 `enable_dpi_awareness()`，`screen_size()` 也改走 Win32 `GetSystemMetrics`，
 不再为了问尺寸另建一个 Tk 解释器。
+
+## 版本管理
+
+仓库已经在项目根目录初始化（`main` 分支）。约定：**每次有实质改动就提交一次**，
+提交信息写清「改了什么、为什么」。
+
+```powershell
+git log --oneline        # 看历史
+git status               # 看有没有未提交的改动
+```
+
+哪些东西不进版本库（见 `.gitignore`）：
+
+| 忽略 | 原因 |
+|---|---|
+| `.venv/`、`__pycache__/` | 环境与缓存，可重建 |
+| `presets.ini` | 每播一次就会被程序改写；想留档从 `presets.example.ini` 复制 |
+| `player_error.log`、`launcher_error.log` | 运行时错误日志 |
+
+`settings.ini` 是**要**进版本库的——它是项目默认配置。
+
+> 注意：这台机器上 `H:\DEV\MIDI` 的所有者是另一个 Windows 账户，git 会报
+> `dubious ownership`。已经加过一次白名单：
+> `git config --global --add safe.directory H:/DEV/MIDI`（撤销用 `--unset`）。
 
 ## 实测数据
 
