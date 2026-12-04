@@ -1,0 +1,102 @@
+"""启动器测试：读文件、套预设、绑定收集规则。
+
+用 ``withdraw()`` 隐藏窗口，并替换掉 messagebox，避免测试时弹窗卡住。
+"""
+
+from __future__ import annotations
+
+import os
+import unittest
+
+from midivis import launcher as launcher_module
+from midivis.config import Config, PresetStore
+from midivis.launcher import Launcher, SLOT_TO_LABEL
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXAMPLE = os.path.join(HERE, "example.mid")
+
+
+class _SilentBox:
+    """替代 messagebox：记下调用，不阻塞。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def showerror(self, title, message) -> None:
+        self.calls.append(("error", f"{title}: {message}"))
+
+    def showinfo(self, title, message) -> None:
+        self.calls.append(("info", f"{title}: {message}"))
+
+
+class TestLauncher(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not os.path.exists(EXAMPLE):
+            raise unittest.SkipTest("example.mid 不在仓库里")
+
+    def setUp(self) -> None:
+        self.box = _SilentBox()
+        self._original = launcher_module.messagebox
+        launcher_module.messagebox = self.box
+
+        self.config = Config()
+        self.config.window.fullscreen = False
+        self.presets = PresetStore(os.path.join(HERE, "presets.ini"))
+        self.launcher = Launcher(self.config, self.presets)
+        self.launcher.root.withdraw()
+        self.launcher._load(EXAMPLE)
+        self.launcher.root.update()
+
+    def tearDown(self) -> None:
+        self.launcher.root.destroy()
+        launcher_module.messagebox = self._original
+
+    def _set_all(self, label: str) -> None:
+        for row in self.launcher.rows:
+            row["mode"].set(label)
+            row["label"].set("")
+
+    def test_rows_match_tracks(self) -> None:
+        self.assertEqual(len(self.launcher.rows), self.launcher.song.track_count)
+        self.assertEqual([r["track"].index for r in self.launcher.rows], [0, 1])
+
+    def test_saved_preset_is_applied(self) -> None:
+        self.assertEqual(self.launcher.rows[0]["mode"].get(), SLOT_TO_LABEL["piano1"])
+        self.assertEqual(self.launcher.rows[1]["mode"].get(), SLOT_TO_LABEL["piano2"])
+
+    def test_misc_accepts_multiple_tracks(self) -> None:
+        # 这是之前的 bug：第二条件杂项被当成「同一区域重复」挡掉了
+        self._set_all(SLOT_TO_LABEL["misc"])
+        assignment = self.launcher._collect()
+        self.assertIsNotNone(assignment, self.box.calls)
+        self.assertEqual(assignment.misc, (0, 1))
+        self.assertEqual(self.box.calls, [])
+
+    def test_single_slot_conflict_is_rejected(self) -> None:
+        self._set_all(SLOT_TO_LABEL["piano1"])
+        self.assertIsNone(self.launcher._collect())
+        self.assertTrue(any("绑定冲突" in text for _, text in self.box.calls))
+
+    def test_empty_binding_is_rejected(self) -> None:
+        self._set_all("不显示")
+        self.assertIsNone(self.launcher._collect())
+        self.assertTrue(any("还没有绑定" in text for _, text in self.box.calls))
+
+    def test_mixed_binding(self) -> None:
+        self.launcher.rows[0]["mode"].set(SLOT_TO_LABEL["misc"])
+        self.launcher.rows[1]["mode"].set(SLOT_TO_LABEL["chord"])
+        assignment = self.launcher._collect()
+        self.assertEqual(assignment.misc, (0,))
+        self.assertEqual(assignment.chord, 1)
+
+    def test_custom_label_is_kept(self) -> None:
+        self._set_all("不显示")
+        self.launcher.rows[0]["mode"].set(SLOT_TO_LABEL["piano1"])
+        self.launcher.rows[0]["label"].set("主钢琴")
+        assignment = self.launcher._collect()
+        self.assertEqual(dict(assignment.labels), {"piano1": "主钢琴"})
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

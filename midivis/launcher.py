@@ -1,0 +1,435 @@
+"""启动器：不敲命令也能选文件、指定绑定点、开播。
+
+流程刻意只有三步：**选文件 → 每条轨道选区域 → 播放**。绑定点会按文件名存进
+``presets.ini``，下次打开同一首曲子自动恢复，不用再点一遍。
+
+热键与播放窗口一致：Esc 退出、F11 全屏切换、R 重播（播放中生效）。
+"""
+
+from __future__ import annotations
+
+import tkinter as tk
+from dataclasses import replace
+from pathlib import Path
+from tkinter import filedialog, messagebox
+
+from .app import enable_dpi_awareness, play
+from .config import Config, PresetStore, default_paths
+from .midi_io import MidiLoadError, load
+from .model import KeySignature
+from .render import build_views
+from .show import MISC_CAPACITY, Assignment, CompileError, Song, compile_show
+
+#: (显示名, 槽位)
+MODE_CHOICES: tuple[tuple[str, str | None], ...] = (
+    ("不显示", None),
+    ("鼓谱", "drum"),
+    ("钢琴 1", "piano1"),
+    ("钢琴 2", "piano2"),
+    ("和弦", "chord"),
+    ("杂项", "misc"),
+)
+LABEL_TO_SLOT = {label: slot for label, slot in MODE_CHOICES}
+SLOT_TO_LABEL = {slot: label for label, slot in MODE_CHOICES}
+
+#: 鼓谱规格：(显示名, 规格)。None = 自动（按鼓组音域挑，或跟 settings.ini）
+GRID_CHOICES: tuple[tuple[str, int | None], ...] = (
+    ("自动", None),
+    ("4×4（16 格）", 4),
+    ("5×5（25 格）", 5),
+    ("6×6（36 格）", 6),
+    ("7×7（49 格）", 7),
+)
+LABEL_TO_GRID = dict(GRID_CHOICES)
+GRID_TO_LABEL = {value: label for label, value in GRID_CHOICES}
+
+BG = "#101010"
+FG = "#f0f0f0"
+DIM = "#8a8a8a"
+ACCENT = "#d06030"
+PANEL = "#1a1a1a"
+
+
+class Launcher:
+    def __init__(self, config: Config, presets: PresetStore,
+                 start_file: str | None = None) -> None:
+        self.config = config
+        self.presets = presets
+        self.song: Song | None = None
+        self.rows: list[dict] = []
+
+        self.root = tk.Tk()
+        self.root.title("MIDI 可视化 — 启动器")
+        self.root.configure(background=BG)
+        self.root.geometry("1120x760")
+        self.root.minsize(900, 600)
+        self.root.protocol("WM_DELETE_WINDOW", self._quit)
+
+        self._build()
+        self._fill_files()
+        if start_file:
+            self._load(start_file)
+
+    # ------------------------------------------------------------------ #
+    def _build(self) -> None:
+        head = tk.Frame(self.root, background=BG)
+        head.pack(fill="x", padx=14, pady=(12, 6))
+        tk.Label(head, text="MIDI 可视化", background=BG, foreground=ACCENT,
+                 font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
+        self.status = tk.Label(head, text="选一首曲子", background=BG, foreground=DIM,
+                               font=("Microsoft YaHei UI", 9))
+        self.status.pack(side="right")
+
+        body = tk.Frame(self.root, background=BG)
+        body.pack(fill="both", expand=True, padx=14, pady=6)
+
+        left = tk.Frame(body, background=BG, width=230)
+        left.pack(side="left", fill="y", padx=(0, 12))
+        left.pack_propagate(False)
+        tk.Label(left, text="曲子", background=BG, foreground=DIM, anchor="w",
+                 font=("Microsoft YaHei UI", 9)).pack(fill="x")
+        self.file_list = tk.Listbox(left, background=PANEL, foreground=FG,
+                                    selectbackground=ACCENT, selectforeground="#ffffff",
+                                    borderwidth=0, highlightthickness=0,
+                                    font=("Microsoft YaHei UI", 9), activestyle="none")
+        self.file_list.pack(fill="both", expand=True, pady=(4, 6))
+        self.file_list.bind("<<ListboxSelect>>", self._on_pick_file)
+
+        tk.Button(left, text="浏览…", command=self._browse, background=PANEL,
+                  foreground=FG, activebackground=ACCENT, activeforeground="#fff",
+                  borderwidth=0, font=("Microsoft YaHei UI", 9)).pack(fill="x", pady=2)
+        tk.Button(left, text="重新读取文件夹", command=self._fill_files, background=PANEL,
+                  foreground=DIM, activebackground=ACCENT, activeforeground="#fff",
+                  borderwidth=0, font=("Microsoft YaHei UI", 9)).pack(fill="x", pady=2)
+
+        # 调：文件有调号就自动填，也可手改（如 Gb、F#、Am）
+        tk.Label(left, text="调（留空用文件自带的）", background=BG, foreground=DIM,
+                 anchor="w", font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(10, 2))
+        self.key_var = tk.StringVar()
+        tk.Entry(left, textvariable=self.key_var, background=PANEL, foreground=FG,
+                 insertbackground=FG, borderwidth=0, highlightthickness=0,
+                 font=("Microsoft YaHei UI", 11)).pack(fill="x", ipady=3)
+        self.key_hint = tk.Label(left, text="", background=BG, foreground=DIM,
+                                 anchor="w", font=("Microsoft YaHei UI", 8))
+        self.key_hint.pack(fill="x", pady=(2, 0))
+
+        # 鼓谱规格：16/25/36/49 格，按曲子记住
+        tk.Label(left, text="鼓谱区大小", background=BG, foreground=DIM, anchor="w",
+                 font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(10, 2))
+        self.grid_var = tk.StringVar(value=GRID_CHOICES[0][0])
+        grid_menu = tk.OptionMenu(left, self.grid_var,
+                                  *[label for label, _ in GRID_CHOICES])
+        grid_menu.configure(background=PANEL, foreground=FG, activebackground=ACCENT,
+                            activeforeground="#ffffff", borderwidth=0,
+                            highlightthickness=0, anchor="w",
+                            font=("Microsoft YaHei UI", 10))
+        grid_menu["menu"].configure(background=PANEL, foreground=FG,
+                                    activebackground=ACCENT, activeforeground="#ffffff")
+        grid_menu.pack(fill="x")
+
+        tk.Button(left, text="▶  播放", command=self._play, background=ACCENT,
+                  foreground="#ffffff", activebackground="#e07040",
+                  activeforeground="#ffffff", borderwidth=0,
+                  font=("Microsoft YaHei UI", 12, "bold")).pack(fill="x", pady=(14, 2))
+        tk.Label(left, text="Esc 退出 · F11 全屏 · R 重播", background=BG,
+                 foreground=DIM, font=("Microsoft YaHei UI", 8)).pack(fill="x")
+
+        right = tk.Frame(body, background=BG)
+        right.pack(side="left", fill="both", expand=True)
+        tk.Label(right, text="轨道 — 每条轨道选一个区域（同一区域只能放一条轨道，杂项最多 8 条）",
+                 background=BG, foreground=DIM, anchor="w",
+                 font=("Microsoft YaHei UI", 9)).pack(fill="x")
+
+        holder = tk.Frame(right, background=BG)
+        holder.pack(fill="both", expand=True, pady=(4, 0))
+        self.canvas = tk.Canvas(holder, background=BG, highlightthickness=0)
+        scroll = tk.Scrollbar(holder, orient="vertical", command=self.canvas.yview)
+        self.inner = tk.Frame(self.canvas, background=BG)
+        self.inner.bind("<Configure>",
+                        lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self._window = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.canvas.bind("<Configure>",
+                         lambda e: self.canvas.itemconfigure(self._window, width=e.width))
+        self.canvas.configure(yscrollcommand=scroll.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+
+    # ------------------------------------------------------------------ #
+    def _on_wheel(self, event) -> None:
+        self.canvas.yview_scroll(int(-event.delta / 120), "units")
+
+    def _fill_files(self) -> None:
+        self.file_list.delete(0, "end")
+        folder = Path(default_paths()[0]).parent
+        files = sorted(folder.glob("*.mid")) + sorted(folder.glob("*.MID"))
+        for path in files:
+            self.file_list.insert("end", path.name)
+        self.status.configure(text=f"{len(files)} 首曲子")
+
+    def _browse(self) -> None:
+        chosen = filedialog.askopenfilename(
+            title="选择 MIDI 文件",
+            filetypes=[("MIDI", "*.mid *.MID"), ("所有文件", "*.*")],
+        )
+        if chosen:
+            self._load(chosen)
+
+    def _on_pick_file(self, _event=None) -> None:
+        selection = self.file_list.curselection()
+        if not selection:
+            return
+        folder = Path(default_paths()[0]).parent
+        self._load(str(folder / self.file_list.get(selection[0])))
+
+    # ------------------------------------------------------------------ #
+    def _load(self, path: str) -> None:
+        try:
+            self.song = load(path)
+        except MidiLoadError as exc:
+            messagebox.showerror("读不了这个文件", str(exc))
+            return
+        self.path = Path(path)
+        self._build_rows()
+        preset = self.presets.get(self.path.name)
+        if preset is not None:
+            self._apply(preset)
+            self.status.configure(text=f"{self.path.name} · 已套用上次的绑定")
+        else:
+            self.status.configure(text=f"{self.path.name} · 请指定绑定")
+        self._fill_key()
+        self._fill_grid()
+
+    def _fill_key(self) -> None:
+        """调：优先用手动存的，其次用文件自带的，都没有就留空。"""
+        assert self.song is not None
+        saved = self.presets.get_key(self.path.name)
+        if saved:
+            self.key_var.set(saved)
+        elif self.song.key is not None:
+            self.key_var.set(self.song.key.short)
+        else:
+            self.key_var.set("")
+        self.key_hint.configure(
+            text=(f"文件自带：{self.song.key.short}" if self.song.key is not None
+                  else "文件没有调号，请手动填写")
+        )
+
+    def _fill_grid(self) -> None:
+        """鼓谱规格：按曲子记住，默认「自动」（按鼓组音域挑）。"""
+        saved = self.presets.get_grid(self.path.name)
+        self.grid_var.set(GRID_TO_LABEL.get(saved, GRID_CHOICES[0][0]))
+
+    def _build_rows(self) -> None:
+        for child in self.inner.winfo_children():
+            child.destroy()
+        self.rows = []
+        assert self.song is not None
+
+        header = ("序号", "名称", "音符", "通道", "区域", "显示名")
+        widths = (5, 34, 7, 7, 10, 20)
+        for column, (text, width) in enumerate(zip(header, widths)):
+            label = tk.Label(self.inner, text=text, background=BG, foreground=DIM,
+                             anchor="w", width=width,
+                             font=("Microsoft YaHei UI", 8))
+            label.grid(row=0, column=column, sticky="w", padx=3, pady=(0, 4))
+
+        for order, track in enumerate(self.song.tracks, start=1):
+            row = len(self.rows) + 1
+            base = {"background": BG, "foreground": FG if track.has_notes else DIM,
+                    "font": ("Microsoft YaHei UI", 9), "anchor": "w"}
+            tk.Label(self.inner, text=str(track.index), width=widths[0], **base).grid(
+                row=row, column=0, sticky="w", padx=3)
+            name = track.display_name
+            tk.Label(self.inner, text=name[:34], width=widths[1], **base).grid(
+                row=row, column=1, sticky="w", padx=3)
+            tk.Label(self.inner, text=str(track.note_count), width=widths[2], **base).grid(
+                row=row, column=2, sticky="w", padx=3)
+            channels = ",".join(str(c + 1) for c in track.channels)
+            tk.Label(self.inner, text=channels or "-", width=widths[3], **base).grid(
+                row=row, column=3, sticky="w", padx=3)
+
+            mode_var = tk.StringVar(value=MODE_CHOICES[0][0])
+            menu = tk.OptionMenu(self.inner, mode_var, *[c[0] for c in MODE_CHOICES])
+            menu.configure(width=widths[4], background=PANEL, foreground=FG,
+                           activebackground=ACCENT, activeforeground="#ffffff",
+                           borderwidth=0, highlightthickness=0,
+                           font=("Microsoft YaHei UI", 9), anchor="w")
+            menu["menu"].configure(background=PANEL, foreground=FG,
+                                   activebackground=ACCENT, activeforeground="#ffffff")
+            menu.grid(row=row, column=4, sticky="w", padx=3, pady=1)
+
+            label_var = tk.StringVar(value="")
+            entry = tk.Entry(self.inner, textvariable=label_var, width=widths[5],
+                             background=PANEL, foreground=FG, insertbackground=FG,
+                             borderwidth=0, highlightthickness=0,
+                             font=("Microsoft YaHei UI", 9))
+            entry.grid(row=row, column=5, sticky="w", padx=3, pady=1)
+
+            self.rows.append({
+                "track": track, "mode": mode_var, "label": label_var,
+            })
+
+    def _apply(self, assignment: Assignment) -> None:
+        labels = dict(assignment.labels)
+        mapping: dict[int, tuple[str, str]] = {}
+        for slot, index in (("drum", assignment.drum),
+                            ("piano1", assignment.piano1),
+                            ("piano2", assignment.piano2),
+                            ("chord", assignment.chord)):
+            if index is not None:
+                mapping[index] = (slot, labels.get(slot, ""))
+        for index in assignment.misc:
+            mapping.setdefault(index, ("misc", labels.get("misc", "")))
+
+        for row in self.rows:
+            slot, label = mapping.get(row["track"].index, (None, ""))
+            row["mode"].set(SLOT_TO_LABEL[slot])
+            if label:
+                row["label"].set(label)
+
+    # ------------------------------------------------------------------ #
+    def _collect(self) -> Assignment | None:
+        drum = piano1 = piano2 = chord = None
+        misc: list[int] = []
+        labels: list[tuple[str, str]] = []
+        used: dict[str, int] = {}          # 单槽位 → 轨道号
+
+        for row in self.rows:
+            slot = LABEL_TO_SLOT[row["mode"].get()]
+            if slot is None:
+                continue
+            index = row["track"].index
+            label = row["label"].get().strip()
+
+            if slot == "misc":
+                # 杂项可以放多条，只挡「同一个轨道放两次」和「超出 8 个」
+                if index in misc:
+                    messagebox.showerror("重复绑定", f"轨道 {index} 已经在杂项里了。")
+                    return None
+                if len(misc) >= MISC_CAPACITY:
+                    messagebox.showerror(
+                        "杂项放不下了", f"杂项最多 {MISC_CAPACITY} 个乐器。")
+                    return None
+                misc.append(index)
+                if label:
+                    labels.append(("misc", label))
+                continue
+
+            if slot in used:
+                messagebox.showerror(
+                    "绑定冲突",
+                    f"轨道 {index} 和轨道 {used[slot]} 都想放到「{SLOT_TO_LABEL[slot]}」。\n"
+                    f"同一区域只能放一条轨道。",
+                )
+                return None
+            used[slot] = index
+            if slot == "drum":
+                drum = index
+            elif slot == "piano1":
+                piano1 = index
+            elif slot == "piano2":
+                piano2 = index
+            else:
+                chord = index
+            if label:
+                labels.append((slot, label))
+
+        if not (drum is not None or piano1 is not None or piano2 is not None
+                or chord is not None or misc):
+            messagebox.showinfo("还没有绑定", "请至少给一条轨道选一个区域。")
+            return None
+
+        return Assignment(drum=drum, piano1=piano1, piano2=piano2,
+                          chord=chord, misc=tuple(misc), labels=tuple(labels))
+
+    def _play(self) -> None:
+        if self.song is None:
+            messagebox.showinfo("先选一首曲子", "左边列表里没有可播的 MIDI。")
+            return
+        assignment = self._collect()
+        if assignment is None:
+            return
+
+        key_text = self.key_var.get().strip()
+        key = None
+        if key_text:
+            try:
+                key = KeySignature.parse_user(key_text)
+            except ValueError as exc:
+                messagebox.showerror("调写错了", str(exc))
+                return
+
+        try:
+            settings = self.config.to_settings()
+            grid = LABEL_TO_GRID.get(self.grid_var.get())
+            if grid is not None:
+                settings = replace(settings, drum_grid_size=grid)
+            show = compile_show(self.song, assignment, settings,
+                                key_override=key)
+        except CompileError as exc:
+            messagebox.showerror("无法播放", str(exc))
+            return
+
+        self.presets.put(self.path.name, assignment, key=key_text or None)
+        self.presets.set_grid(self.path.name, grid)
+
+        window = self.config.window
+        size = window.size()
+        views = build_views(show, size)
+        theme = self.config.theme()
+
+        self.root.withdraw()
+        try:
+            # master=self.root：复用启动器的 Tk 解释器开一个 Toplevel，
+            # 别另起 Tk——否则 PhotoImage 会挂到默认解释器上，画面全黑。
+            play(views, size=size, theme=theme, fps=window.fps,
+                 fullscreen=window.fullscreen, title=self.path.name,
+                 master=self.root)
+        except Exception:
+            report_crash()
+        finally:
+            self.root.deiconify()
+            self.status.configure(text=f"{self.path.name} · 绑定已保存")
+
+    def _quit(self) -> None:
+        self.root.destroy()
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+# --------------------------------------------------------------------------- #
+def report_crash() -> None:
+    """pythonw 下没有控制台，把 traceback 写进文件并弹窗，别再静默闪退。"""
+    import traceback
+
+    text = traceback.format_exc()
+    log = default_paths()[0].parent / "launcher_error.log"
+    try:
+        log.write_text(text, encoding="utf-8")
+    except OSError:
+        log = None
+    try:
+        from tkinter import messagebox
+
+        messagebox.showerror(
+            "出错了",
+            f"{text[-1200:]}\n\n完整信息已写入：{log}" if log else text[-1200:],
+        )
+    except Exception:
+        pass
+
+
+def run_launcher(start_file: str | None = None) -> int:
+    # DPI 感知必须早于第一个窗口，否则全屏会被 Windows 二次缩放糊掉
+    enable_dpi_awareness()
+    settings_path, presets_path = default_paths()
+    try:
+        config = Config.load(settings_path)
+        presets = PresetStore(presets_path)
+        Launcher(config, presets, start_file).run()
+    except Exception:
+        report_crash()
+        return 1
+    return 0

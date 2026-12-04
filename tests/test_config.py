@@ -1,0 +1,192 @@
+"""配置与预设测试：settings.ini 往返、绑定语法、按文件名记忆。"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from midivis.config import (
+    Config,
+    PresetStore,
+    WindowConfig,
+    format_assignment,
+    parse_assignment,
+)
+from midivis.show import Assignment, CompileError
+
+
+class TestConfig(unittest.TestCase):
+    def test_missing_file_writes_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            config = Config.load(path)
+            self.assertTrue(path.exists())
+            self.assertEqual(config.window.width, 1920)
+            self.assertEqual(config.window.height, 1080)
+            self.assertTrue(config.window.fullscreen)
+            self.assertEqual(config.bars_per_screen, 2)
+            self.assertIsNone(config.drum_grid)
+
+    def test_reads_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text(
+                "[window]\nwidth = 1280\nheight = 720\nfullscreen = false\n"
+                "fps = 45\naccent = c2410c\n\n"
+                "[layout]\nbars_per_screen = 4\ndrum_grid = 6\nnote_cap = 5\n\n"
+                "[chord]\ngrid_beats = 0.5\nmerge_gap_beats = 1\nmin_pitch_classes = 2\n",
+                encoding="utf-8",
+            )
+            config = Config.load(path)
+            self.assertEqual(config.window.size(), (1280, 720))
+            self.assertFalse(config.window.fullscreen)
+            self.assertEqual(config.window.fps, 45.0)
+            self.assertEqual(config.window.accent, (0xC2, 0x41, 0x0C))
+            self.assertEqual(config.bars_per_screen, 4)
+            self.assertEqual(config.drum_grid, 6)
+            self.assertEqual(config.note_cap, 5)
+            self.assertEqual(config.chord_grid_beats, 0.5)
+            self.assertEqual(config.chord_min_pitch_classes, 2)
+
+    def test_save_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            config = Config.load(path)
+            config.window = WindowConfig(width=1600, height=900, fullscreen=False,
+                                         fps=60, accent=(0x10, 0x20, 0x30))
+            config.bars_per_screen = 3
+            config.drum_grid = 7
+            config.save()
+
+            again = Config.load(path)
+            self.assertEqual(again.window.size(), (1600, 900))
+            self.assertFalse(again.window.fullscreen)
+            self.assertEqual(again.window.fps, 60.0)
+            self.assertEqual(again.window.accent, (0x10, 0x20, 0x30))
+            self.assertEqual(again.bars_per_screen, 3)
+            self.assertEqual(again.drum_grid, 7)
+
+    def test_to_settings_maps_fields(self) -> None:
+        config = Config()
+        config.bars_per_screen = 3
+        config.drum_grid = 5
+        config.note_cap = 6
+        settings = config.to_settings()
+        self.assertEqual(settings.bars_per_screen, 3)
+        self.assertEqual(settings.drum_grid_size, 5)
+        self.assertEqual(settings.note_cap, 6)
+
+    def test_old_template_is_ignored(self) -> None:
+        # 旧模板里的 [general]/[interface] 不认识，应当安静地退回默认值
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text("[general]\nwindowswidth=1280\nwindowsheight=720\n",
+                            encoding="utf-8")
+            config = Config.load(path)
+            self.assertEqual(config.window.size(), (1920, 1080))
+
+
+class TestAssignmentSyntax(unittest.TestCase):
+    def test_full_spec(self) -> None:
+        assignment = parse_assignment(
+            "drum=2;piano=3;piano=8:Rhodes;chord=5;misc=11,12,13")
+        self.assertEqual(assignment.drum, 2)
+        self.assertEqual(assignment.piano1, 3)
+        self.assertEqual(assignment.piano2, 8)
+        self.assertEqual(assignment.chord, 5)
+        self.assertEqual(assignment.misc, (11, 12, 13))
+        self.assertEqual(dict(assignment.labels)["piano2"], "Rhodes")
+
+    def test_labels_do_not_shift_piano_pairs(self) -> None:
+        # 只给第二块钢琴写名字，不能把它的序号错当成第一块
+        assignment = parse_assignment("piano=3;piano=8:Rhodes")
+        self.assertEqual((assignment.piano1, assignment.piano2), (3, 8))
+        self.assertEqual(dict(assignment.labels), {"piano2": "Rhodes"})
+
+    def test_errors(self) -> None:
+        for bad in ("piano", "foo=1", "piano=abc", "piano=1;piano=2;piano=3"):
+            with self.assertRaises(CompileError, msg=bad):
+                parse_assignment(bad)
+
+    def test_misc_capacity(self) -> None:
+        with self.assertRaises(CompileError):
+            parse_assignment("misc=" + ",".join(str(i) for i in range(9)))
+
+    def test_format_roundtrip(self) -> None:
+        original = Assignment(drum=2, piano1=3, piano2=8, chord=5,
+                              misc=(11, 12), labels=(("piano2", "Rhodes"),))
+        text = format_assignment(original)
+        again = parse_assignment(text)
+        self.assertEqual(again, original)
+
+
+class TestPresetStore(unittest.TestCase):
+    def test_put_and_get(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            self.assertIsNone(store.get("a.mid"))
+            assignment = Assignment(piano1=0, piano2=1, misc=(3, 4),
+                                    labels=(("piano1", "主钢琴"),))
+            store.put("a.mid", assignment)
+            self.assertTrue(path.exists())
+
+            again = PresetStore(path)
+            self.assertEqual(again.get("a.mid"), assignment)
+
+    def test_corrupt_section_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            path.write_text(
+                "[good.mid]\npiano1 = 0\n\n[bad.mid]\npiano1 = ???\nmisc = 1,x\n",
+                encoding="utf-8",
+            )
+            store = PresetStore(path)
+            self.assertIsNotNone(store.get("good.mid"))
+            self.assertIsNone(store.get("bad.mid"))
+
+    def test_keeps_unicode_file_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            name = "強欲な獣のメメント.mid"
+            store.put(name, Assignment(piano1=0))
+            self.assertEqual(PresetStore(path).get(name).piano1, 0)
+
+    def test_grid_is_saved_per_song(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            store.put("a.mid", Assignment(drum=0))
+            self.assertIsNone(store.get_grid("a.mid"))     # 默认自动
+
+            store.set_grid("a.mid", 7)
+            again = PresetStore(path)
+            self.assertEqual(again.get_grid("a.mid"), 7)
+            self.assertEqual(again.get("a.mid").drum, 0)   # 绑定没被冲掉
+
+            again.set_grid("a.mid", None)                  # 改回自动
+            self.assertIsNone(PresetStore(path).get_grid("a.mid"))
+
+    def test_put_does_not_clear_grid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            store.put("a.mid", Assignment(piano1=0))
+            store.set_grid("a.mid", 5)
+            store.put("a.mid", Assignment(piano1=1), key="Gb")
+            again = PresetStore(path)
+            self.assertEqual(again.get_grid("a.mid"), 5)
+            self.assertEqual(again.get_key("a.mid"), "Gb")
+
+    def test_ignores_bad_grid_value(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            path.write_text("[a.mid]\npiano1 = 0\ndrum_grid = 9\n", encoding="utf-8")
+            self.assertIsNone(PresetStore(path).get_grid("a.mid"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

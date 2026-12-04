@@ -1,0 +1,418 @@
+"""配置文件与预设。
+
+两个文件，都在项目根目录：
+
+``settings.ini``  窗口、版面、和弦参数。**不再每次敲命令参数**。
+``presets.ini``   按文件名记录「哪条轨道绑到哪个区域」，播放一次就记住。
+
+``presets.ini`` 的每个 section 就是一个 MIDI 文件名，内容与 ``--assign`` 的语法
+完全一致，所以命令行和图形启动器共用同一套解析：
+
+.. code-block:: ini
+
+    [example.mid]
+    drum =
+    piano1 = 0
+    piano2 = 1
+    chord =
+    misc =
+    label.piano1 = 主钢琴
+"""
+
+from __future__ import annotations
+
+import configparser
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .show import (
+    MISC_CAPACITY,
+    Assignment,
+    CompileError,
+    Settings,
+)
+from .theme import DEFAULT_ACCENT, RGB, parse_hex
+
+SETTINGS_NAME = "settings.ini"
+PRESETS_NAME = "presets.ini"
+
+DEFAULT_SETTINGS_TEXT = """\
+; MIDI 可视化播放器 —— 设置
+; 改完直接重启程序即可，不需要命令行参数。
+
+[window]
+; 16:9。全屏时不显示 Windows 标题栏；窗口模式下用这两个值开窗。
+width = 1920
+height = 1080
+fullscreen = true
+; 30 / 45 / 60 实测都能跑满
+fps = 30
+; 主题底色，六位十六进制。默认纯黑，与概念图一致。
+accent = 000000
+
+[layout]
+; 钢琴 / 和弦的卷帘一屏画几小节
+bars_per_screen = 2
+; 鼓谱规格：auto / 4 / 5 / 6 / 7（auto = 按鼓组实际音域自动挑）
+drum_grid = auto
+; 音名列最多显示几个（保留最低的）
+note_cap = 7
+
+[chord]
+; 和弦识别的量化网格（单位：拍）。0.25 = 十六分音符
+grid_beats = 0.25
+; 同一和弦被重击时，间隔不超过这个值就合并成一段
+merge_gap_beats = 0.5
+; 至少几个音级才算和弦
+min_pitch_classes = 3
+"""
+
+
+# --------------------------------------------------------------------------- #
+@dataclass
+class WindowConfig:
+    width: int = 1920
+    height: int = 1080
+    fullscreen: bool = True
+    fps: float = 30.0
+    accent: RGB = DEFAULT_ACCENT
+
+    def size(self) -> tuple[int, int]:
+        return (max(320, self.width), max(240, self.height))
+
+
+@dataclass
+class Config:
+    window: WindowConfig = field(default_factory=WindowConfig)
+    bars_per_screen: int = 2
+    drum_grid: int | None = None       # None = auto
+    note_cap: int = 7
+    chord_grid_beats: float = 0.25
+    chord_merge_gap_beats: float = 0.5
+    chord_min_pitch_classes: int = 3
+    path: Path | None = None
+
+    # ------------------------------------------------------------------ #
+    @classmethod
+    def load(cls, path: str | Path) -> "Config":
+        """读配置；文件不存在就写一份默认值出来。"""
+        target = Path(path)
+        if not target.exists():
+            target.write_text(DEFAULT_SETTINGS_TEXT, encoding="utf-8")
+            return cls(path=target)
+
+        parser = configparser.ConfigParser()
+        parser.read(target, encoding="utf-8")
+        config = cls(path=target)
+
+        window = parser["window"] if parser.has_section("window") else None
+        if window is not None:
+            config.window.width = _int(window, "width", config.window.width)
+            config.window.height = _int(window, "height", config.window.height)
+            config.window.fullscreen = _bool(window, "fullscreen", config.window.fullscreen)
+            config.window.fps = _float(window, "fps", config.window.fps)
+            accent = window.get("accent", "").strip()
+            if accent:
+                try:
+                    config.window.accent = parse_hex(accent)
+                except ValueError:
+                    pass
+
+        layout = parser["layout"] if parser.has_section("layout") else None
+        if layout is not None:
+            config.bars_per_screen = max(1, _int(layout, "bars_per_screen",
+                                                 config.bars_per_screen))
+            config.note_cap = max(1, _int(layout, "note_cap", config.note_cap))
+            grid = layout.get("drum_grid", "").strip().lower()
+            if grid in ("4", "5", "6", "7"):
+                config.drum_grid = int(grid)
+            elif grid in ("auto", ""):
+                config.drum_grid = None
+
+        chord = parser["chord"] if parser.has_section("chord") else None
+        if chord is not None:
+            config.chord_grid_beats = _float(chord, "grid_beats", config.chord_grid_beats)
+            config.chord_merge_gap_beats = _float(chord, "merge_gap_beats",
+                                                  config.chord_merge_gap_beats)
+            config.chord_min_pitch_classes = _int(chord, "min_pitch_classes",
+                                                  config.chord_min_pitch_classes)
+
+        return config
+
+    # ------------------------------------------------------------------ #
+    def to_settings(self) -> Settings:
+        return Settings(
+            bars_per_screen=self.bars_per_screen,
+            note_cap=self.note_cap,
+            chord_grid_beats=self.chord_grid_beats,
+            chord_merge_gap_beats=self.chord_merge_gap_beats,
+            chord_min_pitch_classes=self.chord_min_pitch_classes,
+            drum_grid_size=self.drum_grid,
+        )
+
+    def theme(self):
+        from .theme import Theme
+
+        return Theme.of(self.window.accent)
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        parser = configparser.ConfigParser()
+        parser["window"] = {
+            "width": str(self.window.width),
+            "height": str(self.window.height),
+            "fullscreen": "true" if self.window.fullscreen else "false",
+            "fps": f"{self.window.fps:g}",
+            "accent": "%02x%02x%02x" % self.window.accent,
+        }
+        parser["layout"] = {
+            "bars_per_screen": str(self.bars_per_screen),
+            "drum_grid": "auto" if self.drum_grid is None else str(self.drum_grid),
+            "note_cap": str(self.note_cap),
+        }
+        parser["chord"] = {
+            "grid_beats": f"{self.chord_grid_beats:g}",
+            "merge_gap_beats": f"{self.chord_merge_gap_beats:g}",
+            "min_pitch_classes": str(self.chord_min_pitch_classes),
+        }
+        self.path.write_text("", encoding="utf-8")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            parser.write(handle)
+
+
+def _int(section, key: str, default: int) -> int:
+    try:
+        return int(float(section.get(key, str(default))))
+    except (TypeError, ValueError):
+        return default
+
+
+def _float(section, key: str, default: float) -> float:
+    try:
+        return float(section.get(key, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _bool(section, key: str, default: bool) -> bool:
+    raw = section.get(key, "true" if default else "false").strip().lower()
+    return raw in ("1", "true", "yes", "on", "是")
+
+
+# --------------------------------------------------------------------------- #
+# 绑定语法（命令行与启动器共用）
+# --------------------------------------------------------------------------- #
+ASSIGN_HELP = (
+    '手动指定绑定点，分号分隔，如 "drum=2;piano=3;piano=8:Rhodes;'
+    'chord=5;misc=11,12,13"。键：drum / piano / chord / misc；'
+    "piano 可写两次；冒号后是画面上显示的乐器名。"
+)
+
+
+def parse_assignment(text: str) -> Assignment:
+    """把 ``"drum=2;piano=3;piano=8"`` 解析成 Assignment。绝不自动补全。"""
+    drum: int | None = None
+    pianos: list[int] = []
+    chord: int | None = None
+    misc: list[int] = []
+    labels: list[tuple[str, str]] = []
+
+    for chunk in text.replace("\n", ";").split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        if "=" not in chunk:
+            raise CompileError(f"绑定项要写成 槽位=轨道序号，收到 {chunk!r}")
+        key, value = chunk.split("=", 1)
+        key, value = key.strip().lower(), value.strip()
+
+        if key == "misc":
+            for part in value.split(","):
+                if part.strip():
+                    misc.append(_index(part))
+            continue
+        if key not in ("drum", "piano", "chord"):
+            raise CompileError(f"未知的槽位 {key!r}。可用：drum / piano / chord / misc")
+
+        label = None
+        if ":" in value:
+            value, label = value.split(":", 1)
+            value, label = value.strip(), label.strip()
+
+        if key == "drum":
+            drum = _index(value)
+            if label:
+                labels.append(("drum", label))
+        elif key == "chord":
+            chord = _index(value)
+            if label:
+                labels.append(("chord", label))
+        else:
+            if len(pianos) >= 2:
+                raise CompileError("piano 最多写两次（画面上只有两块钢琴区）。")
+            pianos.append(_index(value))
+            if label:
+                labels.append(("piano1" if len(pianos) == 1 else "piano2", label))
+
+    if len(misc) > MISC_CAPACITY:
+        raise CompileError(f"misc 最多 {MISC_CAPACITY} 个乐器，现在给了 {len(misc)} 个。")
+
+    return Assignment(
+        drum=drum,
+        piano1=pianos[0] if len(pianos) > 0 else None,
+        piano2=pianos[1] if len(pianos) > 1 else None,
+        chord=chord,
+        misc=tuple(misc),
+        labels=tuple(labels),
+    )
+
+
+def _index(text: str) -> int:
+    try:
+        return int(text.strip())
+    except ValueError:
+        raise CompileError(f"轨道序号不是整数：{text!r}") from None
+
+
+def format_assignment(assignment: Assignment) -> str:
+    """Assignment → 一行 ``--assign`` 文本。"""
+    labels = dict(assignment.labels)
+    parts: list[str] = []
+    for cli_key, slot, index in (
+        ("drum", "drum", assignment.drum),
+        ("piano", "piano1", assignment.piano1),
+        ("piano", "piano2", assignment.piano2),
+        ("chord", "chord", assignment.chord),
+    ):
+        if index is None:
+            continue
+        label = labels.get(slot)
+        parts.append(f"{cli_key}={index}" + (f":{label}" if label else ""))
+    if assignment.misc:
+        parts.append("misc=" + ",".join(str(i) for i in assignment.misc))
+    return ";".join(parts)
+
+
+# --------------------------------------------------------------------------- #
+class PresetStore:
+    """按 MIDI 文件名保存绑定点与调。"""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self.songs: dict[str, Assignment] = {}
+        self.keys: dict[str, str] = {}
+        self.grids: dict[str, int] = {}
+        self.load()
+
+    def load(self) -> None:
+        self.songs = {}
+        self.keys = {}
+        self.grids = {}
+        if not self.path.exists():
+            return
+        parser = configparser.ConfigParser()
+        parser.read(self.path, encoding="utf-8")
+        for name in parser.sections():
+            section = parser[name]
+            key = section.get("key", "").strip()
+            if key:
+                self.keys[name] = key
+            raw_grid = section.get("drum_grid", "").strip()
+            if raw_grid.isdigit() and int(raw_grid) in (4, 5, 6, 7):
+                self.grids[name] = int(raw_grid)
+            try:
+                self.songs[name] = _assignment_from_section(section)
+            except CompileError:
+                continue                      # 坏条目跳过，别让整个启动失败
+
+    def get(self, filename: str) -> Assignment | None:
+        return self.songs.get(filename)
+
+    def get_key(self, filename: str) -> str | None:
+        return self.keys.get(filename) or None
+
+    def get_grid(self, filename: str) -> int | None:
+        """这首歌上次选的鼓谱规格；None 表示按 settings.ini / 自动。"""
+        return self.grids.get(filename)
+
+    def set_grid(self, filename: str, grid: int | None) -> None:
+        if grid is None:
+            if filename in self.grids:
+                self.grids.pop(filename)
+                self.save()
+            return
+        self.grids[filename] = grid
+        self.save()
+
+    def put(self, filename: str, assignment: Assignment,
+            key: str | None = None) -> None:
+        self.songs[filename] = assignment
+        if key:
+            self.keys[filename] = key
+        else:
+            self.keys.pop(filename, None)
+        self.save()
+
+    def save(self) -> None:
+        parser = configparser.ConfigParser()
+        for name, assignment in sorted(self.songs.items()):
+            section: dict[str, str] = {}
+            for slot, index in (("drum", assignment.drum),
+                                ("piano1", assignment.piano1),
+                                ("piano2", assignment.piano2),
+                                ("chord", assignment.chord)):
+                section[slot] = "" if index is None else str(index)
+            section["misc"] = ",".join(str(i) for i in assignment.misc)
+            for slot, label in assignment.labels:
+                section[f"label.{slot}"] = label
+            section["key"] = self.keys.get(name, "")
+            grid = self.grids.get(name)
+            section["drum_grid"] = "" if grid is None else str(grid)
+            parser[name] = section
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as handle:
+            parser.write(handle)
+
+
+def _assignment_from_section(section) -> Assignment:
+    def index_of(key: str) -> int | None:
+        raw = section.get(key, "").strip()
+        if not raw:
+            return None
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+
+    misc_raw = section.get("misc", "").strip()
+    try:
+        misc = tuple(int(part) for part in
+                     misc_raw.replace(" ", "").split(",") if part)
+    except ValueError:
+        raise CompileError(f"misc 里不是轨道序号：{misc_raw!r}") from None
+
+    labels = tuple(
+        (key[len("label."):], value.strip())
+        for key, value in section.items()
+        if key.startswith("label.") and value.strip()
+    )
+    return Assignment(
+        drum=index_of("drum"),
+        piano1=index_of("piano1"),
+        piano2=index_of("piano2"),
+        chord=index_of("chord"),
+        misc=misc,
+        labels=labels,
+    )
+
+
+def project_dir() -> Path:
+    """项目根目录（本包的上一级）。"""
+    return Path(__file__).resolve().parent.parent
+
+
+def default_paths() -> tuple[Path, Path]:
+    root = project_dir()
+    return root / SETTINGS_NAME, root / PRESETS_NAME
