@@ -153,6 +153,17 @@ class Launcher:
                                    activebackground=ACCENT, activeforeground="#ffffff")
             menu.pack(side="left", fill="x", expand=True, padx=(0, 4))
 
+        # 计时器：窗口出现后等几秒再开始，R 重播也重新等
+        tk.Label(left, text="计时器（秒）", background=BG, foreground=DIM, anchor="w",
+                 font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(10, 2))
+        self.delay_var = tk.StringVar(value="0")
+        tk.Entry(left, textvariable=self.delay_var, background=PANEL, foreground=FG,
+                 insertbackground=FG, borderwidth=0, highlightthickness=0,
+                 font=("Microsoft YaHei UI", 11)).pack(fill="x", ipady=3)
+        tk.Label(left, text="窗口出现后等这么久再开始；按 R 重播也会重新等",
+                 background=BG, foreground=DIM, anchor="w", justify="left",
+                 wraplength=206, font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(2, 0))
+
         tk.Button(left, text="▶  播放", command=self._play, background=ACCENT,
                   foreground="#ffffff", activebackground="#e07040",
                   activeforeground="#ffffff", borderwidth=0,
@@ -194,13 +205,14 @@ class Launcher:
         self.status.configure(text=f"{len(files)} 首曲子")
 
     def _fill_display(self) -> None:
-        """显示选项是全局的，直接从 settings.ini 读。"""
+        """显示与计时器都是全局的，直接从 settings.ini 读。"""
         window = self.config.window
         self.fullscreen_var.set(DISPLAY_MODES[0] if window.fullscreen
                                 else DISPLAY_MODES[1])
         label = f"{window.width}×{window.height}"
         self.resolution_var.set(label if label in RESOLUTIONS
                                 else list(RESOLUTIONS)[0])
+        self.delay_var.set(f"{self.config.start_delay:g}")
 
     def _browse(self) -> None:
         chosen = filedialog.askopenfilename(
@@ -417,6 +429,21 @@ class Launcher:
             self.config.update_window(width=target_size[0], height=target_size[1],
                                       fullscreen=fullscreen)
 
+        raw_delay = self.delay_var.get().strip()
+        try:
+            start_delay = float(raw_delay) if raw_delay else 0.0
+        except ValueError:
+            messagebox.showerror("计时器填错了",
+                                 f"要填秒数（可带小数），收到 {raw_delay!r}")
+            return
+        if start_delay < 0:
+            start_delay = 0.0
+        if start_delay > 600:
+            messagebox.showerror("计时器太长了", "最多 600 秒。")
+            return
+        if abs(self.config.start_delay - start_delay) > 1e-9:
+            self.config.update_playback(start_delay=start_delay)
+
         window = self.config.window
         views = build_views(show, target_size)
         theme = self.config.theme()
@@ -427,7 +454,7 @@ class Launcher:
             # 别另起 Tk——否则 PhotoImage 会挂到默认解释器上，画面全黑。
             play(views, size=target_size, theme=theme, fps=window.fps,
                  fullscreen=fullscreen, title=self.path.name,
-                 master=self.root)
+                 master=self.root, delay=start_delay)
         except Exception:
             report_crash()
         finally:

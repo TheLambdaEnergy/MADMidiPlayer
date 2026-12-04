@@ -77,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--play", nargs="?", type=float, const=-1.0, metavar="SEC",
                         help="直接播放；给秒数则到时自动关闭")
     parser.add_argument("--fps", type=float, help="覆盖帧率")
+    parser.add_argument("--delay", type=float, metavar="SEC",
+                        help="窗口出现后等几秒再开始播放（R 重播也会重新等）")
     parser.add_argument("--timing", action="store_true", help="打印各阶段耗时")
     return parser
 
@@ -184,9 +186,11 @@ def main(argv: list[str] | None = None) -> int:
             from .app import play
             from .render import build_views
             views = build_views(show, size)
+            start_delay = (args.delay if args.delay is not None
+                           else config.start_delay)
             play(views, size=size, theme=theme, fps=fps,
                  fullscreen=config.window.fullscreen and not args.window,
-                 start=0.0,
+                 start=0.0, delay=max(0.0, start_delay),
                  auto_close=None if args.play < 0 else args.play, report=True)
 
         printed = args.render or args.sheet or args.play is not None

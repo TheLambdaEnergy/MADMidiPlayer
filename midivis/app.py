@@ -100,11 +100,15 @@ def play(
     fullscreen: bool = True,
     title: str = "MIDI 可视化",
     master: tk.Misc | None = None,
+    delay: float = 0.0,
 ) -> dict[str, float]:
     """打开窗口播放。返回实测统计（帧数、耗时、帧率）。
 
     ``master`` 给了就用它开一个 Toplevel（启动器走这条路，避免多解释器），
     没给就自己建一个 Tk（命令行走这条路）。
+
+    ``delay`` 是「窗口出现后等几秒再开始」。等待期间显示第一帧静帧 + 顶栏倒计时；
+    ``R`` 重播也会重新等一遍。
     """
     theme = theme or DEFAULT_THEME
     own_root = master is None
@@ -130,19 +134,37 @@ def play(
 
     state: dict[str, object] = {
         "size": current, "photo": None, "item": None,
-        "frames": 0, "started": time.perf_counter(), "period": 1.0 / max(1.0, fps),
-        "stop_at": None, "done": False,
+        "frames": 0, "period": 1.0 / max(1.0, fps),
+        "opened": time.perf_counter(),
+        "play_started": None,
+        "wait_until": 0.0,
+        "stop_at": (views.duration if auto_close is None
+                    else min(views.duration, start + auto_close)),
+        "done": False,
     }
-    state["stop_at"] = (views.duration if auto_close is None
-                        else min(views.duration, start + auto_close))
+    wait = max(0.0, float(delay))
+    if wait <= 0:
+        state["play_started"] = state["opened"]
+    else:
+        state["wait_until"] = float(state["opened"]) + wait
 
     stats: dict[str, float] = {"frames": 0.0, "elapsed": 0.0, "fps": 0.0}
+
+    def show(image) -> None:
+        photo = state["photo"]
+        if photo is None:
+            tk_photo = ImageTk.PhotoImage(image, master=canvas)
+            state["photo"] = tk_photo
+            state["item"] = canvas.create_image(0, 0, anchor="nw", image=tk_photo)
+        else:
+            photo.paste(image)
 
     def finish() -> None:
         if state["done"]:
             return
         state["done"] = True
-        elapsed = time.perf_counter() - float(state["started"])
+        base = state["play_started"] or state["opened"]
+        elapsed = time.perf_counter() - float(base)
         frames = int(state["frames"])
         stats.update(frames=float(frames), elapsed=elapsed,
                      fps=frames / elapsed if elapsed > 0 else 0.0)
@@ -158,8 +180,13 @@ def play(
             pass
 
     def restart(_event=None) -> None:
-        state["started"] = time.perf_counter()
+        now = time.perf_counter()
         state["frames"] = 0
+        if wait > 0:
+            state["play_started"] = None
+            state["wait_until"] = now + wait
+        else:
+            state["play_started"] = now
 
     def toggle_fullscreen(_event=None) -> None:
         going_full = not bool(root.attributes("-fullscreen"))
@@ -179,26 +206,30 @@ def play(
             return
         try:
             now = time.perf_counter()
-            t = start + (now - float(state["started"]))
+            play_started = state["play_started"]
+
+            # 等计时器：显示第一帧静帧 + 顶栏倒计时，不计数
+            if play_started is None:
+                remaining = float(state["wait_until"]) - now
+                if remaining > 0:
+                    show(render_frame(views, start, size=state["size"],
+                                      theme=theme, countdown=remaining))
+                    root.after(60, tick)
+                    return
+                state["play_started"] = now
+                play_started = now
+
+            t = start + (now - float(play_started))
             if t >= float(state["stop_at"]):
                 finish()
                 return
 
-            target_size = state["size"]
-            image = render_frame(views, t, size=target_size, theme=theme)
-            photo = state["photo"]
-            if photo is None:
-                # master=canvas 是关键：不然会挂到默认解释器上
-                tk_photo = ImageTk.PhotoImage(image, master=canvas)
-                state["photo"] = tk_photo
-                state["item"] = canvas.create_image(0, 0, anchor="nw", image=tk_photo)
-            else:
-                photo.paste(image)          # 复用 PhotoImage，避免每帧重建
+            show(render_frame(views, t, size=state["size"], theme=theme))
             state["frames"] = int(state["frames"]) + 1
 
-            target = float(state["started"]) + int(state["frames"]) * float(state["period"])
-            delay = max(0, int((target - time.perf_counter()) * 1000))
-            root.after(delay, tick)
+            target = float(play_started) + int(state["frames"]) * float(state["period"])
+            delay_ms = max(0, int((target - time.perf_counter()) * 1000))
+            root.after(delay_ms, tick)
         except Exception:
             log_error()
             finish()

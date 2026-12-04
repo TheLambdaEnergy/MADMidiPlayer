@@ -59,6 +59,11 @@ drum_grid = auto
 ; 音名列最多显示几个（保留最低的）
 note_cap = 7
 
+[playback]
+; 播放窗口出现后等几秒再开始（0 = 立刻开始）。R 重播也会重新等。
+; 录屏时留出时间收拾环境。
+start_delay = 0
+
 [chord]
 ; 和弦识别的量化网格（单位：拍）。0.25 = 十六分音符
 grid_beats = 0.25
@@ -91,6 +96,7 @@ class Config:
     chord_grid_beats: float = 0.25
     chord_merge_gap_beats: float = 0.5
     chord_min_pitch_classes: int = 3
+    start_delay: float = 0.0           # 播放窗口出现后等几秒再开始
     path: Path | None = None
 
     # ------------------------------------------------------------------ #
@@ -138,6 +144,11 @@ class Config:
             config.chord_min_pitch_classes = _int(chord, "min_pitch_classes",
                                                   config.chord_min_pitch_classes)
 
+        playback = parser["playback"] if parser.has_section("playback") else None
+        if playback is not None:
+            config.start_delay = max(0.0, _float(playback, "start_delay",
+                                                 config.start_delay))
+
         return config
 
     # ------------------------------------------------------------------ #
@@ -180,6 +191,19 @@ class Config:
         })
         self.path.write_text(text, encoding="utf-8")
 
+    def update_playback(self, *, start_delay: float | None = None) -> None:
+        """就地改写 ``settings.ini`` 的 [playback]，同样保留注释。"""
+        if start_delay is not None:
+            self.start_delay = max(0.0, float(start_delay))
+        if self.path is None:
+            return
+        text = (self.path.read_text(encoding="utf-8")
+                if self.path.exists() else DEFAULT_SETTINGS_TEXT)
+        text = _patch_section(text, "playback", {
+            "start_delay": f"{self.start_delay:g}",
+        })
+        self.path.write_text(text, encoding="utf-8")
+
     def save(self) -> None:
         if self.path is None:
             return
@@ -201,6 +225,7 @@ class Config:
             "merge_gap_beats": f"{self.chord_merge_gap_beats:g}",
             "min_pitch_classes": str(self.chord_min_pitch_classes),
         }
+        parser["playback"] = {"start_delay": f"{self.start_delay:g}"}
         self.path.write_text("", encoding="utf-8")
         with open(self.path, "w", encoding="utf-8") as handle:
             parser.write(handle)

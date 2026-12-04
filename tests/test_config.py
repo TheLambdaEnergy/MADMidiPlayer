@@ -120,6 +120,39 @@ class TestConfig(unittest.TestCase):
     def test_update_window_without_path_does_not_crash(self) -> None:
         Config().update_window(width=800, height=600, fullscreen=False)
 
+    def test_start_delay_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text("[playback]\nstart_delay = 3.5\n", encoding="utf-8")
+            self.assertEqual(Config.load(path).start_delay, 3.5)
+
+            config = Config.load(path)
+            config.update_playback(start_delay=7.5)
+            self.assertEqual(Config.load(path).start_delay, 7.5)
+
+    def test_update_playback_keeps_comments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text(
+                "; 注释别丢\n[playback]\n; 录屏用\nstart_delay = 0\n\n"
+                "[window]\nwidth = 1920\nheight = 1080\nfullscreen = true\n",
+                encoding="utf-8",
+            )
+            config = Config.load(path)
+            config.update_playback(start_delay=5)
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("; 注释别丢", text)
+            self.assertIn("; 录屏用", text)
+            self.assertIn("start_delay = 5", text)
+            self.assertIn("width = 1920", text)
+            self.assertEqual(Config.load(path).start_delay, 5)
+
+    def test_negative_delay_is_clamped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text("[playback]\nstart_delay = -3\n", encoding="utf-8")
+            self.assertEqual(Config.load(path).start_delay, 0.0)
+
     def test_old_template_is_ignored(self) -> None:
         # 旧模板里的 [general]/[interface] 不认识，应当安静地退回默认值
         with tempfile.TemporaryDirectory() as tmp:

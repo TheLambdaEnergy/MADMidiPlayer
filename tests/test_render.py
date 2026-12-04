@@ -283,6 +283,13 @@ class TestRender(unittest.TestCase):
         self.assertGreater(len([p for p in crop.convert("L").get_flattened_data() if p > 40]),
                            50)
 
+    def test_countdown_changes_the_frame(self) -> None:
+        plain = digest(render_frame(self.views, 0.0))
+        with_countdown = digest(render_frame(self.views, 0.0, countdown=2.4))
+        self.assertNotEqual(plain, with_countdown)
+        # 0 秒不该留下任何痕迹
+        self.assertEqual(digest(render_frame(self.views, 0.0, countdown=0)), plain)
+
     def test_headless_export_is_deterministic(self) -> None:
         times = [0.5, 2.0, 4.0]
         first = [digest(render_frame(self.views, t)) for t in times]

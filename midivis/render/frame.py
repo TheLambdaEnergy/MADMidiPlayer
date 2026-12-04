@@ -20,19 +20,21 @@ Size = tuple[int, int]
 
 
 def render_canvas(views: StageViews, t: float, size: Size | None = None,
-                  theme: Theme | None = None) -> PilCanvas:
+                  theme: Theme | None = None,
+                  countdown: float | None = None) -> PilCanvas:
     theme = theme or DEFAULT_THEME
     target = tuple(size) if size else views.size
     layout = views.layout if target == views.size else stage_layout(*target)
     canvas = PilCanvas(target[0], target[1], theme.bg,
                        scale=ui_scale(target[0], target[1]))
-    draw_stage(canvas, views, t, theme, layout)
+    draw_stage(canvas, views, t, theme, layout, countdown)
     return canvas
 
 
 def render_frame(views: StageViews, t: float, *, size: Size | None = None,
-                 theme: Theme | None = None) -> Image.Image:
-    return render_canvas(views, t, size, theme).image
+                 theme: Theme | None = None,
+                 countdown: float | None = None) -> Image.Image:
+    return render_canvas(views, t, size, theme, countdown).image
 
 
 def _ensure_parent(path: str) -> None:

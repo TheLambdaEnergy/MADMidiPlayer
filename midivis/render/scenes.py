@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from math import cos, pi, radians, sin
+from math import ceil, cos, pi, radians, sin
 
 from ..bars import BarGrid
 from ..chords import ChordSegment
@@ -256,22 +256,27 @@ def format_time(seconds: float) -> str:
 
 
 def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
-                rect: Rect) -> None:
+                rect: Rect, countdown: float | None = None) -> None:
     show = views.show
     song = show.song
 
     canvas.text((rect.x, rect.cy), song.filename, 26, theme.ink, anchor="lm")
 
-    # 节拍器：斜杠与反斜杠随拍交换，拍点上放大一点
+    # 最右一格：平时是节拍器；等待开始时改显示倒计时数字。
+    # 播放前的节拍器本来没有意义，借用它的位置可以保证任何文件名都不会被压到。
+    # 后面那簇文字固定从 rect.right - 52 起算，所以两种情况都不会抖动。
     beat = beat_position(show, t)
     index = int(beat)
     phase = beat - index
-    pulse = 1.0 - phase / PULSE_DECAY if phase < PULSE_DECAY else 0.0
-    glyph = "/" if index % 2 == 0 else "\\"
-    glyph_size = 36 + 8 * max(0.0, pulse)
-    x = rect.right
-    canvas.text((x, rect.cy), glyph, glyph_size, theme.ink, anchor="rm")
-    x -= canvas.text_width(glyph, glyph_size) + 28
+    if countdown is not None and countdown > 0:
+        canvas.text((rect.right, rect.cy), f"{ceil(countdown)}", 30,
+                    theme.ink, anchor="rm", bold=True)
+    else:
+        pulse = 1.0 - phase / PULSE_DECAY if phase < PULSE_DECAY else 0.0
+        glyph = "/" if index % 2 == 0 else "\\"
+        glyph_size = 36 + 8 * max(0.0, pulse)
+        canvas.text((rect.right, rect.cy), glyph, glyph_size, theme.ink, anchor="rm")
+    x = rect.right - 52
 
     bpm = song.tempos.bpm_at_start
     prefix = "≈" if show.song.tempo_change_count > 1 else ""
@@ -574,9 +579,10 @@ def _draw_misc(canvas: PilCanvas, view: MiscView, rect: Rect, t: float,
 # 总入口
 # --------------------------------------------------------------------------- #
 def draw_stage(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
-               layout: StageLayout | None = None) -> None:
+               layout: StageLayout | None = None,
+               countdown: float | None = None) -> None:
     layout = layout or views.layout
-    draw_header(canvas, views, t, theme, layout.header)
+    draw_header(canvas, views, t, theme, layout.header, countdown)
 
     if views.drum is not None:
         _draw_drum(canvas, views.drum, layout.drum, t, theme)
