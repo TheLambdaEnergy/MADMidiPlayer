@@ -42,6 +42,7 @@ def load(path: str | Path) -> Song:
     if p.is_dir():
         raise MidiLoadError(f"这是一个文件夹，不是 MIDI 文件：{p}")
 
+    _install_tolerant_meta()
     try:
         mid = mido.MidiFile(str(p))
     except Exception as exc:  # mido 的异常类型不稳定，统一转成可读消息
@@ -50,6 +51,33 @@ def load(path: str | Path) -> Song:
         ) from exc
 
     return _build_song(p, mid)
+
+
+def _install_tolerant_meta() -> None:
+    """让 mido 容忍字段不足的 meta 事件。
+
+    mido 1.3.3 解码 ``key_signature`` 时直接取 ``data[0]``，遇到长度为 0 的元
+    事件就抛 ``IndexError``，整首歌直接读不进来。真实文件里这种畸形事件并不罕
+    见（实测 TH08 那份 ZUN 的 MIDI 就是）。
+
+    这里把 ``midifiles.build_meta_message`` 包一层：解析失败就退化成
+    ``UnknownMetaMessage``，后续按未知事件忽略，不牵连其它轨道。幂等。
+    """
+    from mido.midifiles import midifiles as _module
+    from mido.midifiles.meta import UnknownMetaMessage
+
+    original = _module.build_meta_message
+    if getattr(original, "_midivis_tolerant", False):
+        return
+
+    def tolerant(meta_type, data, delta=0):
+        try:
+            return original(meta_type, data, delta)
+        except Exception:
+            return UnknownMetaMessage(type_byte=meta_type, data=bytes(data), time=delta)
+
+    tolerant._midivis_tolerant = True          # type: ignore[attr-defined]
+    _module.build_meta_message = tolerant      # type: ignore[assignment]
 
 
 # --------------------------------------------------------------------------- #
@@ -217,21 +245,26 @@ def _scan_track(tr, source_index: int) -> _Scanned:
                 name_seen = True
             continue
 
-        out.channels.add(msg.channel)
+        # SysEx 之类的消息没有 channel，直接丢弃——我们只关心音符与音色
+        channel = getattr(msg, "channel", None)
+        if channel is None:
+            continue
+
+        out.channels.add(channel)
         if msg.type == "program_change":
-            current = out.programs.get(msg.channel)
+            current = out.programs.get(channel)
             if current is None:
-                out.programs[msg.channel] = msg.program
+                out.programs[channel] = msg.program
         elif msg.type == "note_on" and msg.velocity > 0:
-            active[(msg.channel, msg.note)].append(tick)
+            active[(channel, msg.note)].append(tick)
         elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
-            queue = active.get((msg.channel, msg.note))
+            queue = active.get((channel, msg.note))
             if not queue:
                 orphan_off += 1
                 continue
             start = queue.popleft()
             if tick > start:
-                out.raw_notes.append((msg.note, msg.channel, start, tick))
+                out.raw_notes.append((msg.note, channel, start, tick))
             else:
                 zero_length += 1
 

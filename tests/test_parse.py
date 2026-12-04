@@ -288,6 +288,42 @@ class TestSyntheticFiles(TempMidiMixin, unittest.TestCase):
         self.assertEqual(song.tracks[0].note_count, 0)
         self.assertTrue(any("没有对应的 note on" in w for w in song.tracks[0].warnings))
 
+    def test_zero_length_key_signature(self) -> None:
+        """字段不足的元事件不该让整首歌读不进来。
+
+        mido 1.3.3 解 ``key_signature`` 时直接取 ``data[0]``，遇到长度 0 就
+        IndexError（实测 TH08 那份 ZUN 的 MIDI 就是）。适配层把这类解析失败
+        退化成 UnknownMetaMessage，音高数据照常。
+        """
+        body = (b"\x00\xff\x59\x00"      # delta 0, key_signature, 长度 0（坏的）
+                b"\x00\x90\x3c\x64"      # note on C4
+                b"\x60\x80\x3c\x00"      # delta 96, note off
+                b"\x00\xff\x2f\x00")     # end of track
+        data = (b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
+                + b"MTrk" + struct.pack(">I", len(body)) + body)
+
+        song = load(self.save_bytes("badmeta.mid", data))
+        self.assertEqual(song.track_count, 1)
+        self.assertEqual(song.note_total, 1)
+        self.assertEqual(song.tracks[0].notes[0].pitch, 60)
+        # 坏掉的调号被忽略，而不是瞎猜一个调
+        self.assertIsNone(song.key)
+
+    def test_sysex_is_ignored(self) -> None:
+        """SysEx 消息没有 channel，扫描器不能拿它当通道消息处理。"""
+        mid = mido.MidiFile(type=1, ticks_per_beat=480)
+        track = mido.MidiTrack()
+        mid.tracks.append(track)
+        track.append(mido.Message("sysex", data=[0x7E, 0x7F, 0x09, 0x01], time=0))
+        track.append(mido.Message("note_on", channel=0, note=60, velocity=90, time=0))
+        track.append(mido.Message("note_off", channel=0, note=60, velocity=0, time=480))
+
+        song = load(self.save("sysex.mid", mid))
+        self.assertEqual(song.track_count, 1)
+        self.assertEqual(song.note_total, 1)
+        # SysEx 不该把通道列表搞脏
+        self.assertEqual(song.tracks[0].channels, (0,))
+
     def test_unclosed_note_is_truncated(self) -> None:
         mid = mido.MidiFile(type=1, ticks_per_beat=480)
         track = mido.MidiTrack()
