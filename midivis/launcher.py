@@ -57,7 +57,25 @@ ACCENT = "#d06030"
 PANEL = "#1a1a1a"
 
 
+def _pack_padding(widget: tk.Misc) -> int:
+    """取控件 pack 的上下留白之和（``pady`` 可能是 "10" 或 "10 2"）。"""
+    try:
+        raw = str(widget.pack_info().get("pady", 0))
+    except tk.TclError:
+        return 0
+    total = 0
+    for part in raw.split():
+        try:
+            total += int(float(part))
+        except ValueError:
+            pass
+    return total
+
+
 class Launcher:
+    WIDTH = 1120
+    LEFT_WIDTH = 230
+
     def __init__(self, config: Config, presets: PresetStore,
                  start_file: str | None = None) -> None:
         self.config = config
@@ -68,20 +86,40 @@ class Launcher:
         self.root = tk.Tk()
         self.root.title("MIDI 可视化 — 启动器")
         self.root.configure(background=BG)
-        self.root.geometry("1120x760")
+        self.root.geometry("1120x760")     # 占位，_build 里会按内容重算
         self.root.minsize(900, 600)
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
 
         self._build()
+        self._fit_window()
         self._fill_files()
         self._fill_display()
         if start_file:
             self._load(start_file)
 
+    def _fit_window(self) -> None:
+        """按左列内容算窗口高度。
+
+        左列用了 ``pack_propagate(False)``（为了固定宽度），代价是它的内容高度
+        不会传给窗口——窗口只会按右列算，于是底部的「播放」按钮被挤扁。这里自己
+        把子控件的请求高度 **加上 pack 的 pady** 累起来，窗口和最小尺寸都按它来，
+        以后再加控件也不会重演。
+        """
+        content = sum(
+            child.winfo_reqheight() + _pack_padding(child)
+            for child in self.left.winfo_children()
+        )
+        # 顶部标题条 + 各层 pady + 一点点余量
+        height = self.head.winfo_reqheight() + 18 + 12 + content + 12
+        height = max(820, height)
+        self.root.geometry(f"{self.WIDTH}x{height}")
+        self.root.minsize(900, height)
+
     # ------------------------------------------------------------------ #
     def _build(self) -> None:
         head = tk.Frame(self.root, background=BG)
         head.pack(fill="x", padx=14, pady=(12, 6))
+        self.head = head
         tk.Label(head, text="MIDI 可视化", background=BG, foreground=ACCENT,
                  font=("Microsoft YaHei UI", 15, "bold")).pack(side="left")
         self.status = tk.Label(head, text="选一首曲子", background=BG, foreground=DIM,
@@ -91,9 +129,10 @@ class Launcher:
         body = tk.Frame(self.root, background=BG)
         body.pack(fill="both", expand=True, padx=14, pady=6)
 
-        left = tk.Frame(body, background=BG, width=230)
+        left = tk.Frame(body, background=BG, width=self.LEFT_WIDTH)
         left.pack(side="left", fill="y", padx=(0, 12))
         left.pack_propagate(False)
+        self.left = left
         tk.Label(left, text="曲子", background=BG, foreground=DIM, anchor="w",
                  font=("Microsoft YaHei UI", 9)).pack(fill="x")
         self.file_list = tk.Listbox(left, background=PANEL, foreground=FG,

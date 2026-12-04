@@ -57,6 +57,24 @@ class TestLauncher(unittest.TestCase):
             row["mode"].set(label)
             row["label"].set("")
 
+    def test_window_is_tall_enough_for_all_controls(self) -> None:
+        """左列 pack_propagate(False)，窗口高度必须按内容算，否则按钮会被压扁。"""
+        # 必须真正映射一次才会分配几何；用全透明避免测试时闪窗
+        self.launcher.root.attributes("-alpha", 0.0)
+        self.launcher.root.deiconify()
+        self.launcher.root.update()
+        squeezed = [
+            (child.winfo_class(), child.winfo_height(), child.winfo_reqheight())
+            for child in self.launcher.left.winfo_children()
+            if child.winfo_height() < child.winfo_reqheight()
+        ]
+        self.assertEqual(squeezed, [], "有控件被压缩了")
+        # 最后那个 Button 就是「播放」，必须完整可见
+        buttons = [c for c in self.launcher.left.winfo_children()
+                   if c.winfo_class() == "Button"]
+        self.assertGreaterEqual(buttons[-1].winfo_height(),
+                                buttons[-1].winfo_reqheight())
+
     def test_rows_match_tracks(self) -> None:
         self.assertEqual(len(self.launcher.rows), self.launcher.song.track_count)
         self.assertEqual([r["track"].index for r in self.launcher.rows], [0, 1])
