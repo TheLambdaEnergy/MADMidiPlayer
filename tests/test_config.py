@@ -18,6 +18,18 @@ from midivis.show import Assignment, CompileError
 
 
 class TestConfig(unittest.TestCase):
+    def test_example_file_matches_defaults(self) -> None:
+        """仓库里的 settings.example.ini 必须和程序内置默认值一致。
+
+        否则新克隆的人拿到的是「过时的文档」，而程序生成的是另一套值。
+        """
+        from midivis.config import DEFAULT_SETTINGS_TEXT
+
+        here = Path(__file__).resolve().parent.parent
+        example = here / "settings.example.ini"
+        self.assertTrue(example.exists(), "缺少 settings.example.ini")
+        self.assertEqual(example.read_text(encoding="utf-8"), DEFAULT_SETTINGS_TEXT)
+
     def test_missing_file_writes_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.ini"

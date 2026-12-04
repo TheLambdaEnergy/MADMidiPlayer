@@ -258,10 +258,13 @@ git status               # 看有没有未提交的改动
 | 忽略 | 原因 |
 |---|---|
 | `.venv/`、`__pycache__/` | 环境与缓存，可重建 |
-| `presets.ini` | 每播一次就会被程序改写；想留档从 `presets.example.ini` 复制 |
+| `settings.ini` | 本机个人偏好（分辨率、计时器等）；仓库里放 `settings.example.ini` 模板 |
+| `presets.ini` | 每播一次就会被程序改写；仓库里放 `presets.example.ini` 模板 |
 | `player_error.log`、`launcher_error.log` | 运行时错误日志 |
 
-`settings.ini` 是**要**进版本库的——它是项目默认配置。
+两个模板的作用：新克隆仓库时，程序发现 `settings.ini` 不存在会**自动按内置默认值生成**
+一份；`settings.example.ini` 就是那份默认值的可读副本（有测试保证两者不会走样）。
+想手动改，复制模板再改即可。
 
 > 注意：这台机器上 `H:\DEV\MIDI` 的所有者是另一个 Windows 账户，git 会报
 > `dubious ownership`。已经加过一次白名单：

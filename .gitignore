@@ -7,7 +7,9 @@ song.json
 player_error.log
 launcher_error.log
 
-# 每播一次就会被程序改写的用户数据：不纳入版本库，
-# 想留档就从 presets.example.ini 复制一份改。
-presets.ini
+# 本地个人配置与用户数据：不进版本库。
+# 仓库里放的是 *.example.ini 模板；本地的这两个文件由程序自己创建/改写。
+#   settings.ini  ← 复制 settings.example.ini（或直接让程序生成）
+#   presets.ini   ← 复制 presets.example.ini
 settings.ini
+presets.ini
