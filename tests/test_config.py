@@ -78,6 +78,48 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(settings.drum_grid_size, 5)
         self.assertEqual(settings.note_cap, 6)
 
+    def test_update_window_keeps_comments(self) -> None:
+        """启动器改显示选项时不能把 settings.ini 的手写注释冲掉。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text(
+                "; 手写注释要保留\n"
+                "[window]\n"
+                "; 16:9\n"
+                "width = 1920\nheight = 1080\nfullscreen = true\n\n"
+                "[layout]\nbars_per_screen = 2\n",
+                encoding="utf-8",
+            )
+            config = Config.load(path)
+            config.update_window(width=1280, height=720, fullscreen=False)
+
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("; 手写注释要保留", text)
+            self.assertIn("; 16:9", text)
+            self.assertIn("width = 1280", text)
+            self.assertIn("height = 720", text)
+            self.assertIn("fullscreen = false", text)
+            self.assertIn("bars_per_screen = 2", text)
+
+            again = Config.load(path)
+            self.assertEqual(again.window.size(), (1280, 720))
+            self.assertFalse(again.window.fullscreen)
+            self.assertEqual(again.bars_per_screen, 2)
+
+    def test_update_window_adds_missing_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text("[layout]\nbars_per_screen = 3\n", encoding="utf-8")
+            config = Config.load(path)
+            config.update_window(width=1280, height=720, fullscreen=True)
+            again = Config.load(path)
+            self.assertEqual(again.window.size(), (1280, 720))
+            self.assertTrue(again.window.fullscreen)
+            self.assertEqual(again.bars_per_screen, 3)
+
+    def test_update_window_without_path_does_not_crash(self) -> None:
+        Config().update_window(width=800, height=600, fullscreen=False)
+
     def test_old_template_is_ignored(self) -> None:
         # 旧模板里的 [general]/[interface] 不认识，应当安静地退回默认值
         with tempfile.TemporaryDirectory() as tmp:

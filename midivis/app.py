@@ -76,6 +76,18 @@ def log_error() -> None:
         pass
 
 
+def _canvas_size(base: tuple[int, int], fullscreen: bool) -> tuple[int, int]:
+    """全屏时按「请求的分辨率」渲染并居中，不强行拉到屏幕大小。
+
+    这样选 720p 全屏就是真 720p（居中、两侧留主题色边），而不是把 720p
+    拉伸到 1080p 变糊；选 1080p 在 1080p 屏上正好铺满。
+    """
+    if not fullscreen:
+        return base
+    screen_w, screen_h = screen_size()
+    return (min(base[0], screen_w), min(base[1], screen_h))
+
+
 def play(
     views: StageViews,
     *,
@@ -102,19 +114,19 @@ def play(
     else:
         root = tk.Toplevel(master)
 
+    base = size or (1280, 720)
     root.title(title)
     root.configure(background="#%02x%02x%02x" % theme.bg)
-    if fullscreen:
-        root.attributes("-fullscreen", True)
-
-    current = screen_size() if fullscreen else (size or (1280, 720))
+    root.attributes("-fullscreen", bool(fullscreen))
     if not fullscreen:
-        root.geometry(f"{current[0]}x{current[1]}")
+        root.geometry(f"{base[0]}x{base[1]}")
 
+    current = _canvas_size(base, fullscreen)
     canvas = tk.Canvas(root, width=current[0], height=current[1],
                        highlightthickness=0, bd=0,
                        background="#%02x%02x%02x" % theme.bg)
-    canvas.pack(fill="both", expand=True)
+    # 居中放置：全屏 + 720p 时两侧会留出主题色边，而不是被拉伸
+    canvas.place(relx=0.5, rely=0.5, anchor="center")
 
     state: dict[str, object] = {
         "size": current, "photo": None, "item": None,
@@ -152,11 +164,9 @@ def play(
     def toggle_fullscreen(_event=None) -> None:
         going_full = not bool(root.attributes("-fullscreen"))
         root.attributes("-fullscreen", going_full)
-        if going_full:
-            new_size = screen_size()
-        else:
-            new_size = size or (1280, 720)
-            root.geometry(f"{new_size[0]}x{new_size[1]}")
+        if not going_full:
+            root.geometry(f"{base[0]}x{base[1]}")
+        new_size = _canvas_size(base, going_full)
         state["size"] = new_size
         canvas.configure(width=new_size[0], height=new_size[1])
         state["photo"] = None

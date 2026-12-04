@@ -17,7 +17,7 @@ import unittest
 
 from PIL import Image, ImageTk
 
-from midivis.app import enable_dpi_awareness, screen_size
+from midivis.app import _canvas_size, enable_dpi_awareness, screen_size
 
 
 class TestDpiAndScreen(unittest.TestCase):
@@ -28,6 +28,15 @@ class TestDpiAndScreen(unittest.TestCase):
         width, height = screen_size()
         self.assertGreater(width, 0)
         self.assertGreater(height, 0)
+
+    def test_canvas_size(self) -> None:
+        # 窗口模式：就是请求的尺寸
+        self.assertEqual(_canvas_size((1280, 720), False), (1280, 720))
+        # 全屏模式：不超过屏幕（720p 全屏就是真 720p，居中显示）
+        self.assertEqual(_canvas_size((640, 360), True), (640, 360))
+        screen_w, screen_h = screen_size()
+        self.assertEqual(_canvas_size((screen_w + 50, screen_h + 50), True),
+                         (screen_w, screen_h))
 
 
 class TestPhotoImageMaster(unittest.TestCase):

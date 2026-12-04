@@ -43,6 +43,13 @@ GRID_CHOICES: tuple[tuple[str, int | None], ...] = (
 LABEL_TO_GRID = dict(GRID_CHOICES)
 GRID_TO_LABEL = {value: label for label, value in GRID_CHOICES}
 
+#: 显示选项
+DISPLAY_MODES: tuple[str, ...] = ("全屏", "窗口")
+RESOLUTIONS: dict[str, tuple[int, int]] = {
+    "1920×1080": (1920, 1080),
+    "1280×720": (1280, 720),
+}
+
 BG = "#101010"
 FG = "#f0f0f0"
 DIM = "#8a8a8a"
@@ -67,6 +74,7 @@ class Launcher:
 
         self._build()
         self._fill_files()
+        self._fill_display()
         if start_file:
             self._load(start_file)
 
@@ -127,6 +135,24 @@ class Launcher:
                                     activebackground=ACCENT, activeforeground="#ffffff")
         grid_menu.pack(fill="x")
 
+        # 显示：全屏 / 窗口，1080p / 720p（全局偏好，写回 settings.ini）
+        tk.Label(left, text="显示", background=BG, foreground=DIM, anchor="w",
+                 font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(10, 2))
+        display_row = tk.Frame(left, background=BG)
+        display_row.pack(fill="x")
+        self.fullscreen_var = tk.StringVar(value=DISPLAY_MODES[0])
+        self.resolution_var = tk.StringVar(value=list(RESOLUTIONS)[0])
+        for variable, choices in ((self.fullscreen_var, DISPLAY_MODES),
+                                  (self.resolution_var, list(RESOLUTIONS))):
+            menu = tk.OptionMenu(display_row, variable, *choices)
+            menu.configure(background=PANEL, foreground=FG,
+                           activebackground=ACCENT, activeforeground="#ffffff",
+                           borderwidth=0, highlightthickness=0, anchor="w",
+                           font=("Microsoft YaHei UI", 9))
+            menu["menu"].configure(background=PANEL, foreground=FG,
+                                   activebackground=ACCENT, activeforeground="#ffffff")
+            menu.pack(side="left", fill="x", expand=True, padx=(0, 4))
+
         tk.Button(left, text="▶  播放", command=self._play, background=ACCENT,
                   foreground="#ffffff", activebackground="#e07040",
                   activeforeground="#ffffff", borderwidth=0,
@@ -166,6 +192,15 @@ class Launcher:
         for path in files:
             self.file_list.insert("end", path.name)
         self.status.configure(text=f"{len(files)} 首曲子")
+
+    def _fill_display(self) -> None:
+        """显示选项是全局的，直接从 settings.ini 读。"""
+        window = self.config.window
+        self.fullscreen_var.set(DISPLAY_MODES[0] if window.fullscreen
+                                else DISPLAY_MODES[1])
+        label = f"{window.width}×{window.height}"
+        self.resolution_var.set(label if label in RESOLUTIONS
+                                else list(RESOLUTIONS)[0])
 
     def _browse(self) -> None:
         chosen = filedialog.askopenfilename(
@@ -374,17 +409,24 @@ class Launcher:
         self.presets.put(self.path.name, assignment, key=key_text or None)
         self.presets.set_grid(self.path.name, grid)
 
+        # 显示选项是全局偏好，用到时才写回 settings.ini（保留注释）
+        fullscreen = self.fullscreen_var.get() == DISPLAY_MODES[0]
+        target_size = RESOLUTIONS.get(self.resolution_var.get(), (1920, 1080))
+        if (self.config.window.fullscreen != fullscreen
+                or self.config.window.size() != target_size):
+            self.config.update_window(width=target_size[0], height=target_size[1],
+                                      fullscreen=fullscreen)
+
         window = self.config.window
-        size = window.size()
-        views = build_views(show, size)
+        views = build_views(show, target_size)
         theme = self.config.theme()
 
         self.root.withdraw()
         try:
             # master=self.root：复用启动器的 Tk 解释器开一个 Toplevel，
             # 别另起 Tk——否则 PhotoImage 会挂到默认解释器上，画面全黑。
-            play(views, size=size, theme=theme, fps=window.fps,
-                 fullscreen=window.fullscreen, title=self.path.name,
+            play(views, size=target_size, theme=theme, fps=window.fps,
+                 fullscreen=fullscreen, title=self.path.name,
                  master=self.root)
         except Exception:
             report_crash()

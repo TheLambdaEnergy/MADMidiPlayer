@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import configparser
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -155,6 +156,30 @@ class Config:
 
         return Theme.of(self.window.accent)
 
+    def update_window(self, *, width: int | None = None, height: int | None = None,
+                      fullscreen: bool | None = None) -> None:
+        """就地改写 ``settings.ini`` 里的 [window] 三项，**保留注释和排版**。
+
+        ``save()`` 是整份重写，会丢掉手写的注释；启动器改显示选项走这里。
+        """
+        if width is not None:
+            self.window.width = max(320, width)
+        if height is not None:
+            self.window.height = max(240, height)
+        if fullscreen is not None:
+            self.window.fullscreen = fullscreen
+        if self.path is None:
+            return
+
+        text = (self.path.read_text(encoding="utf-8")
+                if self.path.exists() else DEFAULT_SETTINGS_TEXT)
+        text = _patch_section(text, "window", {
+            "width": str(self.window.width),
+            "height": str(self.window.height),
+            "fullscreen": "true" if self.window.fullscreen else "false",
+        })
+        self.path.write_text(text, encoding="utf-8")
+
     def save(self) -> None:
         if self.path is None:
             return
@@ -179,6 +204,50 @@ class Config:
         self.path.write_text("", encoding="utf-8")
         with open(self.path, "w", encoding="utf-8") as handle:
             parser.write(handle)
+
+
+def _patch_section(text: str, section: str, values: dict[str, str]) -> str:
+    """在 ini 文本里就地改某个节的若干键，其余内容（含注释）原样保留。"""
+    lines = text.splitlines()
+    target = section.lower()
+    start: int | None = None
+    end: int | None = None
+
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if start is None:
+                if stripped[1:-1].strip().lower() == target:
+                    start = index
+            else:
+                end = index
+                break
+
+    if start is None:
+        # 整个 [window] 节都不存在：追加一节
+        lines += ["", f"[{section}]", *(f"{k} = {v}" for k, v in values.items())]
+        return "\n".join(lines) + "\n"
+
+    if end is None:
+        end = len(lines)
+
+    body = lines[start + 1:end]
+    written: set[str] = set()
+    pattern = re.compile(r"^(\s*)([A-Za-z_][\w]*)\s*[=:]\s*(.*)$")
+    for position, line in enumerate(body):
+        match = pattern.match(line)
+        if not match:
+            continue
+        key = match.group(2).lower()
+        if key in values:
+            body[position] = f"{key} = {values[key]}"
+            written.add(key)
+
+    for key, value in values.items():
+        if key not in written:
+            body.append(f"{key} = {value}")
+
+    return "\n".join(lines[:start + 1] + body + lines[end:]) + "\n"
 
 
 def _int(section, key: str, default: int) -> int:
