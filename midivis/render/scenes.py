@@ -41,6 +41,8 @@ from .layout import Rect, StageLayout, stage_layout
 
 #: 鼓格亮起的衰减时长
 HIT_DECAY = 0.14
+#: 音名跳动的幅度（相对字号）。鼓格那种「微微跳动」的缩小版
+NAME_PULSE = 0.07
 #: 节拍器符号的跳动衰减
 PULSE_DECAY = 0.12
 #: 音名列宽度
@@ -111,6 +113,7 @@ class MiscItemView:
     name: str
     states: tuple[NoteNameState, ...]
     starts: list[float]
+    starts_by_pitch: dict[int, list[float]]
 
     def names_at(self, t: float) -> tuple[str, ...]:
         if not self.starts:
@@ -120,6 +123,26 @@ class MiscItemView:
             return ()
         return self.states[index].names
 
+    def pulse_at(self, t: float) -> float:
+        """这一格里最强的音名跳动强度（整行一起跳，幅度统一）。"""
+        if not self.starts:
+            return 0.0
+        index = bisect_right(self.starts, t) - 1
+        if index < 0:
+            return 0.0
+        strongest = 0.0
+        for pitch in self.states[index].pitches:
+            times = self.starts_by_pitch.get(pitch)
+            if not times:
+                continue
+            latest = bisect_right(times, t) - 1
+            if latest < 0:
+                continue
+            age = t - times[latest]
+            if age < HIT_DECAY:
+                strongest = max(strongest, 1.0 - age / HIT_DECAY)
+        return strongest
+
 
 @dataclass
 class MiscView:
@@ -128,18 +151,21 @@ class MiscView:
 
     @classmethod
     def build(cls, panel: MiscPanel) -> "MiscView":
-        return cls(
-            panel=panel,
-            items=[
-                MiscItemView(
-                    track_index=instrument.track_index,
-                    name=instrument.name,
-                    states=instrument.name_states,
-                    starts=[s.seconds for s in instrument.name_states],
-                )
-                for instrument in panel.instruments
-            ],
-        )
+        items: list[MiscItemView] = []
+        for instrument in panel.instruments:
+            starts: dict[int, list[float]] = {}
+            for note in instrument.notes:
+                starts.setdefault(note.pitch, []).append(note.start_s)
+            for times in starts.values():
+                times.sort()
+            items.append(MiscItemView(
+                track_index=instrument.track_index,
+                name=instrument.name,
+                states=instrument.name_states,
+                starts=[s.seconds for s in instrument.name_states],
+                starts_by_pitch=starts,
+            ))
+        return cls(panel=panel, items=items)
 
 
 @dataclass
@@ -150,12 +176,18 @@ class PianoView:
     state_starts: list[float]
     pitch_low: int
     pitch_high: int
+    #: 音高 → 该音高所有音符的起始时刻（升序），用来算「这个音名刚跳了几下」
+    starts_by_pitch: dict[int, list[float]]
 
     @classmethod
     def build(cls, panel: PianoPanel) -> "PianoView":
         by_screen: dict[int, list[PlacedNote]] = {}
+        starts: dict[int, list[float]] = {}
         for note in panel.notes:
             by_screen.setdefault(note.screen, []).append(note)
+            starts.setdefault(note.pitch, []).append(note.start_s)
+        for times in starts.values():
+            times.sort()
         pitches = [n.pitch for n in panel.notes] or [60]
         return cls(
             panel=panel,
@@ -164,6 +196,7 @@ class PianoView:
             state_starts=[s.seconds for s in panel.name_states],
             pitch_low=min(pitches),
             pitch_high=max(pitches),
+            starts_by_pitch=starts,
         )
 
     def screen_at(self, t: float) -> BarScreen | None:
@@ -174,13 +207,37 @@ class PianoView:
             index = 0
         return self.panel.screens[min(index, len(self.panel.screens) - 1)]
 
-    def names_at(self, t: float) -> tuple[str, ...]:
+    def state_at(self, t: float) -> NoteNameState | None:
         if not self.state_starts:
-            return ()
+            return None
         index = bisect_right(self.state_starts, t) - 1
         if index < 0:
+            return None
+        return self.panel.name_states[index]
+
+    def names_at(self, t: float) -> tuple[str, ...]:
+        state = self.state_at(t)
+        return state.names if state is not None else ()
+
+    def pulses_at(self, t: float) -> tuple[float, ...]:
+        """每个正在发声的音名「刚响多久」→ 0..1 的跳动强度，与 names 一一对应。
+
+        用音符本身的开始时刻算，而不是音名集合的变化时刻——这样同一个和弦被
+        重击（音名集合没变）也能重新跳一下。
+        """
+        state = self.state_at(t)
+        if state is None:
             return ()
-        return self.panel.name_states[index].names
+        result: list[float] = []
+        for pitch in state.pitches:
+            times = self.starts_by_pitch.get(pitch)
+            if not times:
+                result.append(0.0)
+                continue
+            index = bisect_right(times, t) - 1
+            age = t - times[index] if index >= 0 else HIT_DECAY
+            result.append(max(0.0, 1.0 - age / HIT_DECAY) if age < HIT_DECAY else 0.0)
+        return tuple(result)
 
 
 @dataclass
@@ -375,15 +432,19 @@ def _draw_drum(canvas: PilCanvas, view: DrumView, rect: Rect, t: float, theme: T
 # 音名列（钢琴与和弦共用）
 # --------------------------------------------------------------------------- #
 def _draw_name_column(canvas: PilCanvas, names: tuple[str, ...], rect: Rect,
-                      theme: Theme) -> None:
+                      theme: Theme, pulses: tuple[float, ...] = ()) -> None:
+    """左侧音名列。每个音名刚响起时按 NAME_PULSE 跳一下，与鼓格同款、幅度小些。"""
     canvas.vline(rect.right, rect.y, rect.bottom, theme.step(5), 1)
     if not names:
         return
     step = min(36.0 * canvas.scale, (rect.h - 16) / max(1, len(names)))
-    size = min(30.0, step * 0.80 / canvas.scale)
+    base = min(30.0, step * 0.80 / canvas.scale)
     total = step * len(names)
     top = rect.y + (rect.h - total) / 2
     for index, name in enumerate(names):
+        pulse = pulses[index] if index < len(pulses) else 0.0
+        size = base * (1.0 + NAME_PULSE * pulse)
+        # anchor 用左中：竖直方向绕行心对称放大，不会把整列往下推
         canvas.text((rect.x + 10, top + step * (index + 0.5)), name, size,
                     theme.ink, anchor="lm")
 
@@ -458,7 +519,8 @@ def _draw_piano(canvas: PilCanvas, view: PianoView, rect: Rect, t: float,
     _frame(canvas, rect, theme)
     names_w = min(NAMES_WIDTH * canvas.scale, rect.w * 0.20)
     names_rect = Rect(rect.x, rect.y, names_w, rect.h)
-    _draw_name_column(canvas, view.names_at(t), names_rect, theme)
+    _draw_name_column(canvas, view.names_at(t), names_rect, theme,
+                      view.pulses_at(t))
     roll = Rect(rect.x + names_w + 1, rect.y, rect.w - names_w - 1, rect.h)
     _draw_roll(canvas, roll, view, t, theme, title=view.panel.track_name)
 
@@ -513,8 +575,12 @@ def _draw_chord(canvas: PilCanvas, view: ChordView, rect: Rect, t: float,
     names_rect = Rect(rect.x, rect.y, names_w, rect.h)
 
     segment = view.current(t)
-    names = view.roll_view.names_at(t) if view.roll_view is not None else ()
-    _draw_name_column(canvas, names, names_rect, theme)
+    names: tuple[str, ...] = ()
+    pulses: tuple[float, ...] = ()
+    if view.roll_view is not None:
+        names = view.roll_view.names_at(t)
+        pulses = view.roll_view.pulses_at(t)
+    _draw_name_column(canvas, names, names_rect, theme, pulses)
 
     circle_w = min(rect.h - 10, 215.0 * canvas.scale)
     circle_rect = Rect(rect.right - circle_w - 6, rect.y + 4, circle_w, rect.h - 8)
@@ -561,7 +627,9 @@ def _draw_misc(canvas: PilCanvas, view: MiscView, rect: Rect, t: float,
         cx = cell.x + name_w + area / 2 + 5
         cy = cell.y + 10 + (cell.h - 10) / 2
         content = " ".join(names)
-        size = canvas.fit_size(content, area, 26, 9)
+        # 整行按最强的那个音名跳一下（这一格只有一个文本块，逐字排版会抖动）
+        pulse = item.pulse_at(t)
+        size = canvas.fit_size(content, area, 26 * (1.0 + NAME_PULSE * pulse), 9)
         if canvas.text_width(content, size) > area and len(names) > 1:
             # 一行放不下就折成两行，避免压到隔壁槽位
             half = (len(names) + 1) // 2

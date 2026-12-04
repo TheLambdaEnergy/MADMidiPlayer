@@ -185,6 +185,8 @@ class MiscInstrument:
     name: str
     name_states: tuple[NoteNameState, ...]
     note_count: int
+    #: 原始音符（只借用引用，不复制），用来算音名跳动的起始时刻
+    notes: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -558,6 +560,7 @@ def _compile_misc(song: Song, assignment: Assignment, settings: Settings,
                 name=track.display_name,
                 name_states=_name_states(track.notes, song.tempos, settings.note_cap, flats),
                 note_count=track.note_count,
+                notes=track.notes,
             )
         )
     return MiscPanel(slot=SLOT_MISC, instruments=tuple(instruments))

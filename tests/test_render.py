@@ -222,6 +222,48 @@ class TestViews(unittest.TestCase):
         last = len(view.panel.screens) - 1
         self.assertEqual(view.screen_at(show.duration_s + 100).index, last)
 
+    @staticmethod
+    def pulse_of(view, name: str, t: float) -> float:
+        names = view.names_at(t)
+        return view.pulses_at(t)[names.index(name)]
+
+    def test_name_pulse_decays(self) -> None:
+        """音名跳动：刚响起时最强，之后按 HIT_DECAY 单调衰减。"""
+        show = compile_show(self.song, Assignment(piano1=0))
+        view = PianoView.build(show.pianos[0])
+        # example.mid 轨道 0 的第一个音 G4 从 0 开始，到 0.0625s 结束
+        self.assertEqual(view.names_at(0.0), ("G4",))
+        self.assertAlmostEqual(self.pulse_of(view, "G4", 0.0), 1.0, places=6)
+
+        first = self.pulse_of(view, "G4", 0.01)
+        second = self.pulse_of(view, "G4", 0.03)
+        self.assertGreater(first, second)
+        self.assertGreater(second, 0.0)
+        # G4 从 0 开始，衰减公式应当严格成立
+        self.assertAlmostEqual(first, 1.0 - 0.01 / HIT_DECAY, places=6)
+        self.assertAlmostEqual(second, 1.0 - 0.03 / HIT_DECAY, places=6)
+
+        # 早就过了衰减窗口：还有音名在显示，但都不该再跳
+        later = view.pulses_at(0.5)
+        self.assertTrue(view.names_at(0.5))
+        self.assertTrue(all(pulse == 0.0 for pulse in later), later)
+
+    def test_name_pulse_retriggers_on_same_pitch(self) -> None:
+        """同一个音高被重新弹响时也要重新跳（不能只看音名集合有没有变）。"""
+        show = compile_show(self.song, Assignment(piano1=0))
+        view = PianoView.build(show.pianos[0])
+        starts = view.starts_by_pitch[67]          # G4
+        self.assertGreaterEqual(len(starts), 1)
+        for start in starts[:5]:
+            self.assertAlmostEqual(self.pulse_of(view, "G4", start), 1.0, places=6)
+
+    def test_misc_pulse_uses_strongest_name(self) -> None:
+        show = compile_show(self.song, Assignment(misc=(0,)))
+        item = build_views(show).misc.items[0]
+        self.assertAlmostEqual(item.pulse_at(0.0), 1.0, places=6)
+        self.assertLess(item.pulse_at(HIT_DECAY / 2), 1.0)
+        self.assertEqual(item.pulse_at(0.3), 0.0)
+
     def test_beat_position_across_tempo(self) -> None:
         show = compile_show(self.song, Assignment(piano1=0))
         # 176 BPM，1 拍 ≈ 0.341 s
