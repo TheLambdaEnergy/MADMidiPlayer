@@ -245,13 +245,28 @@ DPI 感知必须在**创建第一个窗口之前**声明。现在 `run_launcher(
 
 ## 版本管理
 
-仓库已经在项目根目录初始化（`main` 分支）。约定：**每次有实质改动就提交一次**，
-提交信息写清「改了什么、为什么」。
+仓库：<https://github.com/TheLambdaEnergy/MADMidiPlayer>（分支 `main`）
+
+约定：**每次有实质改动就提交一次**，提交信息写清「改了什么、为什么」。
 
 ```powershell
 git log --oneline        # 看历史
 git status               # 看有没有未提交的改动
+git push                 # 上游是 MADMidiPlayer/main
 ```
+
+新机器上拉下来之后：
+
+```powershell
+git clone https://github.com/TheLambdaEnergy/MADMidiPlayer.git
+cd MADMidiPlayer
+C:\Python314\python.exe -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m unittest discover -s tests -t . -v
+```
+
+`settings.ini` 第一次运行时由程序自动生成（默认 1920×1080 全屏、无延迟），也可以直接
+复制 `settings.example.ini` 改名。
 
 哪些东西不进版本库（见 `.gitignore`）：
 
