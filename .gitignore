@@ -10,3 +10,4 @@ launcher_error.log
 # 每播一次就会被程序改写的用户数据：不纳入版本库，
 # 想留档就从 presets.example.ini 复制一份改。
 presets.ini
+settings.ini
