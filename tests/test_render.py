@@ -264,6 +264,33 @@ class TestViews(unittest.TestCase):
         self.assertLess(item.pulse_at(HIT_DECAY / 2), 1.0)
         self.assertEqual(item.pulse_at(0.3), 0.0)
 
+    def test_misc_pitch_axis(self) -> None:
+        """杂项左框的音高轴：整块共用一个范围，越高越靠右。"""
+        from midivis.render.scenes import _pitch_fraction
+
+        show = compile_show(self.song, Assignment(misc=(0, 1)))
+        view = build_views(show).misc
+        self.assertLess(view.pitch_low, view.pitch_high)
+
+        self.assertEqual(_pitch_fraction(view.pitch_low, view.pitch_low,
+                                         view.pitch_high), 0.0)
+        self.assertEqual(_pitch_fraction(view.pitch_high, view.pitch_low,
+                                         view.pitch_high), 1.0)
+        self.assertEqual(_pitch_fraction(0, view.pitch_low, view.pitch_high), 0.0)
+        self.assertEqual(_pitch_fraction(127, view.pitch_low, view.pitch_high), 1.0)
+        self.assertLess(_pitch_fraction(60, 50, 90), _pitch_fraction(70, 50, 90))
+        self.assertEqual(_pitch_fraction(60, 60, 60), 0.5)      # 退化范围不炸
+
+    def test_misc_active_pitches_and_pulses(self) -> None:
+        show = compile_show(self.song, Assignment(misc=(0,)))
+        item = build_views(show).misc.items[0]
+        active = item.active_at(0.0)
+        self.assertEqual(len(active), 1)
+        pitch, pulse = active[0]
+        self.assertEqual(pitch, 67)                 # 第一个音是 G4
+        self.assertAlmostEqual(pulse, 1.0, places=6)
+        self.assertTrue(all(p <= 1.0 for _, p in item.active_at(0.2)))
+
     def test_beat_position_across_tempo(self) -> None:
         show = compile_show(self.song, Assignment(piano1=0))
         # 176 BPM，1 拍 ≈ 0.341 s

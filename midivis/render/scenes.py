@@ -123,39 +123,48 @@ class MiscItemView:
             return ()
         return self.states[index].names
 
-    def pulse_at(self, t: float) -> float:
-        """这一格里最强的音名跳动强度（整行一起跳，幅度统一）。"""
+    def active_at(self, t: float) -> tuple[tuple[int, float], ...]:
+        """当前正在发声的音：[(音高, 跳动强度), ...]。音名与点都用它。"""
         if not self.starts:
-            return 0.0
+            return ()
         index = bisect_right(self.starts, t) - 1
         if index < 0:
-            return 0.0
-        strongest = 0.0
+            return ()
+        active: list[tuple[int, float]] = []
         for pitch in self.states[index].pitches:
             times = self.starts_by_pitch.get(pitch)
-            if not times:
-                continue
-            latest = bisect_right(times, t) - 1
-            if latest < 0:
-                continue
-            age = t - times[latest]
-            if age < HIT_DECAY:
-                strongest = max(strongest, 1.0 - age / HIT_DECAY)
-        return strongest
+            pulse = 0.0
+            if times:
+                latest = bisect_right(times, t) - 1
+                if latest >= 0:
+                    age = t - times[latest]
+                    if age < HIT_DECAY:
+                        pulse = 1.0 - age / HIT_DECAY
+            active.append((pitch, pulse))
+        return tuple(active)
+
+    def pulse_at(self, t: float) -> float:
+        """这一格里最强的跳动强度（音名整行一起跳，幅度统一）。"""
+        return max((pulse for _, pulse in self.active_at(t)), default=0.0)
 
 
 @dataclass
 class MiscView:
     panel: MiscPanel
     items: list[MiscItemView]
+    #: 整块杂项区共用一个音高轴，这样不同乐器之间位置可比
+    pitch_low: int = 21
+    pitch_high: int = 108
 
     @classmethod
     def build(cls, panel: MiscPanel) -> "MiscView":
         items: list[MiscItemView] = []
+        pitches: list[int] = []
         for instrument in panel.instruments:
             starts: dict[int, list[float]] = {}
             for note in instrument.notes:
                 starts.setdefault(note.pitch, []).append(note.start_s)
+                pitches.append(note.pitch)
             for times in starts.values():
                 times.sort()
             items.append(MiscItemView(
@@ -165,7 +174,12 @@ class MiscView:
                 starts=[s.seconds for s in instrument.name_states],
                 starts_by_pitch=starts,
             ))
-        return cls(panel=panel, items=items)
+        return cls(
+            panel=panel,
+            items=items,
+            pitch_low=min(pitches) if pitches else 21,
+            pitch_high=max(pitches) if pitches else 108,
+        )
 
 
 @dataclass
@@ -597,6 +611,13 @@ def _draw_chord(canvas: PilCanvas, view: ChordView, rect: Rect, t: float,
 # --------------------------------------------------------------------------- #
 # 杂项
 # --------------------------------------------------------------------------- #
+def _pitch_fraction(pitch: int, low: int, high: int) -> float:
+    """音高在 [low, high] 里的归一化位置：音高越高越靠右。"""
+    if high <= low:
+        return 0.5
+    return min(1.0, max(0.0, (pitch - low) / (high - low)))
+
+
 def _draw_misc(canvas: PilCanvas, view: MiscView, rect: Rect, t: float,
                theme: Theme) -> None:
     _frame(canvas, rect, theme)
@@ -619,6 +640,19 @@ def _draw_misc(canvas: PilCanvas, view: MiscView, rect: Rect, t: float,
         item = view.items[index]
         name_size = canvas.fit_size(item.name, name_w - 10, 13, 8)
         canvas.text((cell.x + 5, cell.y + 4), item.name, name_size, theme.step(4))
+
+        # 左框：一条音高轴 + 正在发声的音，音高越高越靠右，与音符同步跳动
+        axis = Rect(cell.x + 6, cell.y + 18, name_w - 12, max(0.0, cell.h - 24))
+        if axis.w > 12 and axis.h > 6:
+            middle = axis.cy
+            canvas.hline(axis.x, axis.right, middle, theme.step(1), 1)
+            inset = 4.0 * canvas.scale
+            span = max(1.0, axis.w - 2 * inset)
+            for pitch, pulse in item.active_at(t):
+                fraction = _pitch_fraction(pitch, view.pitch_low, view.pitch_high)
+                x = axis.x + inset + span * fraction
+                radius = (2.6 + 2.2 * pulse) * canvas.scale
+                canvas.circle((x, middle), radius, fill=theme.ink)
 
         names = item.names_at(t)
         if not names:
