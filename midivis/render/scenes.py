@@ -331,7 +331,8 @@ def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
     show = views.show
     song = show.song
 
-    canvas.text((rect.x, rect.cy), song.filename, 26, theme.ink, anchor="lm")
+    # 顶栏左侧：用户填了标题就显示标题，否则显示文件名
+    canvas.text((rect.x, rect.cy), show.display_title, 26, theme.ink, anchor="lm")
 
     # 最右一格：平时是节拍器；等待开始时改显示倒计时数字。
     # 播放前的节拍器本来没有意义，借用它的位置可以保证任何文件名都不会被压到。

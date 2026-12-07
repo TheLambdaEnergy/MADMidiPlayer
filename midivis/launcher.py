@@ -58,17 +58,36 @@ PANEL = "#1a1a1a"
 
 
 def _pack_padding(widget: tk.Misc) -> int:
-    """取控件 pack 的上下留白之和（``pady`` 可能是 "10" 或 "10 2"）。"""
+    """取控件在竖直方向上「请求高度之外」还占多少。
+
+    两个容易漏的点：
+    * ``pady`` 可能是 int、可能是 ``(10, 2)`` 这样的元组、也可能是 ``"10 2"`` 字符串；
+    * ``ipady`` **不计入** ``winfo_reqheight()``，但它确实会让控件高 ``2*ipady``。
+    """
     try:
-        raw = str(widget.pack_info().get("pady", 0))
+        info = widget.pack_info()
     except tk.TclError:
         return 0
+
     total = 0
-    for part in raw.split():
-        try:
-            total += int(float(part))
-        except ValueError:
-            pass
+    raw = info.get("pady", 0)
+    if isinstance(raw, (tuple, list)):
+        for part in raw:
+            try:
+                total += int(float(part))
+            except (TypeError, ValueError):
+                pass
+    else:
+        for part in str(raw).split():
+            try:
+                total += int(float(part))
+            except ValueError:
+                pass
+
+    try:
+        total += 2 * int(info.get("ipady", 0) or 0)
+    except (TypeError, ValueError):
+        pass
     return total
 
 
@@ -105,6 +124,9 @@ class Launcher:
         把子控件的请求高度 **加上 pack 的 pady** 累起来，窗口和最小尺寸都按它来，
         以后再加控件也不会重演。
         """
+        # 必须先让几何管理器算一遍：容器控件（Frame）在 idle 之前 reqheight 报 1，
+        # 会把整行的高度漏掉。update_idletasks 只处理 idle 任务，不会把窗口显示出来。
+        self.root.update_idletasks()
         content = sum(
             child.winfo_reqheight() + _pack_padding(child)
             for child in self.left.winfo_children()
@@ -148,6 +170,14 @@ class Launcher:
         tk.Button(left, text="重新读取文件夹", command=self._fill_files, background=PANEL,
                   foreground=DIM, activebackground=ACCENT, activeforeground="#fff",
                   borderwidth=0, font=("Microsoft YaHei UI", 9)).pack(fill="x", pady=2)
+
+        # 标题：填了就替换播放器顶栏的文件名，按曲子记住
+        tk.Label(left, text="标题（留空显示文件名）", background=BG, foreground=DIM,
+                 anchor="w", font=("Microsoft YaHei UI", 8)).pack(fill="x", pady=(10, 2))
+        self.title_var = tk.StringVar()
+        tk.Entry(left, textvariable=self.title_var, background=PANEL, foreground=FG,
+                 insertbackground=FG, borderwidth=0, highlightthickness=0,
+                 font=("Microsoft YaHei UI", 11)).pack(fill="x", ipady=3)
 
         # 调：文件有调号就自动填，也可手改（如 Gb、F#、Am）
         tk.Label(left, text="调（留空用文件自带的）", background=BG, foreground=DIM,
@@ -283,8 +313,13 @@ class Launcher:
             self.status.configure(text=f"{self.path.name} · 已套用上次的绑定")
         else:
             self.status.configure(text=f"{self.path.name} · 请指定绑定")
+        self._fill_title()
         self._fill_key()
         self._fill_grid()
+
+    def _fill_title(self) -> None:
+        """标题：只有用户填过才有；留空表示顶栏显示文件名。"""
+        self.title_var.set(self.presets.get_title(self.path.name) or "")
 
     def _fill_key(self) -> None:
         """调：优先用手动存的，其次用文件自带的，都没有就留空。"""
@@ -452,13 +487,15 @@ class Launcher:
             if grid is not None:
                 settings = replace(settings, drum_grid_size=grid)
             show = compile_show(self.song, assignment, settings,
-                                key_override=key)
+                                key_override=key,
+                                title=self.title_var.get().strip() or None)
         except CompileError as exc:
             messagebox.showerror("无法播放", str(exc))
             return
 
         self.presets.put(self.path.name, assignment, key=key_text or None)
         self.presets.set_grid(self.path.name, grid)
+        self.presets.set_title(self.path.name, self.title_var.get())
 
         # 显示选项是全局偏好，用到时才写回 settings.ini（保留注释）
         fullscreen = self.fullscreen_var.get() == DISPLAY_MODES[0]

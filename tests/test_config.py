@@ -268,11 +268,52 @@ class TestPresetStore(unittest.TestCase):
             self.assertEqual(again.get_grid("a.mid"), 5)
             self.assertEqual(again.get_key("a.mid"), "Gb")
 
+    def test_title_is_saved_per_song(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            store.put("a.mid", Assignment(piano1=0))
+            self.assertIsNone(store.get_title("a.mid"))     # 默认用文件名
+
+            store.set_title("a.mid", "  我的标题  ")
+            again = PresetStore(path)
+            self.assertEqual(again.get_title("a.mid"), "我的标题")   # 两头空白被去掉
+            self.assertEqual(again.get("a.mid").piano1, 0)
+
+            again.set_title("a.mid", "")                    # 清空 → 回到文件名
+            self.assertIsNone(PresetStore(path).get_title("a.mid"))
+
+    def test_put_does_not_clear_title(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            store.set_title("a.mid", "标题")
+            store.put("a.mid", Assignment(piano1=0), key="Gb")
+            self.assertEqual(PresetStore(path).get_title("a.mid"), "标题")
+
     def test_ignores_bad_grid_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "presets.ini"
             path.write_text("[a.mid]\npiano1 = 0\ndrum_grid = 9\n", encoding="utf-8")
             self.assertIsNone(PresetStore(path).get_grid("a.mid"))
+
+    def test_reads_file_with_bom(self) -> None:
+        """记事本保存会带 BOM，读配置不能因此炸掉。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            path.write_text("[a.mid]\npiano1 = 2\nkey = Gb\n",
+                            encoding="utf-8-sig")
+            store = PresetStore(path)
+            self.assertEqual(store.get("a.mid").piano1, 2)
+            self.assertEqual(store.get_key("a.mid"), "Gb")
+
+    def test_settings_with_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.ini"
+            path.write_text("[window]\nwidth = 1280\nheight = 720\n",
+                            encoding="utf-8-sig")
+            config = Config.load(path)
+            self.assertEqual(config.window.size(), (1280, 720))
 
 
 if __name__ == "__main__":

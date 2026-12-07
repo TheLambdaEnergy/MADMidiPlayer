@@ -67,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--accent", metavar="RRGGBB", help="覆盖主题底色")
     parser.add_argument("--key", metavar="KEY",
                         help="覆盖调，如 Gb / F# / Am（文件没调号时很有用）")
+    parser.add_argument("--title", metavar="TEXT",
+                        help="用这段文字替换顶栏显示的文件名")
     parser.add_argument("--window", action="store_true", help="窗口模式（临时关掉全屏）")
     parser.add_argument("--render", metavar="PATH", help="把某一时刻渲染成 PNG")
     parser.add_argument("--at", type=float, metavar="SEC", default=0.0,
@@ -150,13 +152,18 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"错误：{exc}", file=sys.stderr)
                 return 2
 
+        title = (args.title or presets.get_title(song.filename) or "").strip() or None
+
         timer = time.perf_counter()
-        show = compile_show(song, assignment, settings, key_override=key)
+        show = compile_show(song, assignment, settings, key_override=key,
+                            title=title)
         if args.timing:
             print(f"# 编译 {1000 * (time.perf_counter() - timer):.1f} ms", file=sys.stderr)
 
-        # 顺手记住这次的绑定与调，下次不用再敲
+        # 顺手记住这次的绑定、调与标题，下次不用再敲
         presets.put(song.filename, assignment, key=key_text or None)
+        if args.title:
+            presets.set_title(song.filename, args.title)
 
         from .theme import Theme
 

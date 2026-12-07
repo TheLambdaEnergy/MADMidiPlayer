@@ -243,7 +243,18 @@ class TestCompileShow(unittest.TestCase):
         show = compile_show(self.song, Assignment(piano1=0))
         self.assertEqual(show.metadata["调"], "C")
         self.assertEqual(show.metadata["节拍"], "4/4")
-        self.assertEqual(show.metadata["文件名"], "example.mid")
+        self.assertEqual(show.metadata["标题"], "example.mid")
+
+    def test_title_overrides_filename(self) -> None:
+        show = compile_show(self.song, Assignment(piano1=0), title="我的标题")
+        self.assertEqual(show.display_title, "我的标题")
+        self.assertEqual(show.metadata["标题"], "我的标题")
+
+    def test_blank_title_falls_back_to_filename(self) -> None:
+        for blank in (None, "", "   "):
+            show = compile_show(self.song, Assignment(piano1=0), title=blank)
+            self.assertEqual(show.display_title, "example.mid")
+            self.assertIsNone(show.title)
 
     def test_key_can_be_overridden(self) -> None:
         from midivis.model import KeySignature

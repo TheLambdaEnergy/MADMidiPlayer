@@ -211,6 +211,8 @@ class Show:
     misc: MiscPanel | None = None
     #: 实际生效的调（文件自带的，或被用户覆盖的）
     key: KeySignature | None = None
+    #: 用户填的标题；留空就用文件名
+    title: str | None = None
     warnings: tuple[str, ...] = ()
 
     @property
@@ -231,12 +233,17 @@ class Show:
         return self.song.duration_s
 
     @property
+    def display_title(self) -> str:
+        """顶栏显示的名字：用户填了标题就用标题，否则用文件名。"""
+        return (self.title or "").strip() or self.song.filename
+
+    @property
     def metadata(self) -> dict[str, str]:
-        """元数据区：文件名、调、节拍、速度。调写成大调名（如 ``Gb``）。"""
+        """元数据区：标题、调、节拍、速度。调写成大调名（如 ``Gb``）。"""
         song = self.song
         key_text = self.key.short if self.key is not None else "未指定"
         return {
-            "文件名": song.filename,
+            "标题": self.display_title,
             "调": key_text,
             "节拍": song.timesigs.display,
             "速度": song.bpm_display,
@@ -250,11 +257,14 @@ def compile_show(
     settings: Settings | None = None,
     drum_grid: DrumGrid | None = None,
     key_override: KeySignature | None = None,
+    title: str | None = None,
 ) -> Show:
     """按用户指定的绑定点编译。所有分析在这一步做完。
 
     ``key_override`` 用于「文件没有调号」或用户想覆盖的情形；它会同时影响
     画面的调式显示和和弦的升降号写法。
+
+    ``title`` 非空时顶栏改显示它，替代文件名。
     """
     settings = settings or Settings()
 
@@ -319,6 +329,7 @@ def compile_show(
         chord=chord,
         misc=misc,
         key=effective_key,
+        title=(title or "").strip() or None,
         warnings=tuple(warnings),
     )
 

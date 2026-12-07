@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 
 from midivis import launcher as launcher_module
 from midivis.config import Config, PresetStore
 from midivis.launcher import Launcher, SLOT_TO_LABEL
+from midivis.show import Assignment
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLE = os.path.join(HERE, "example.mid")
@@ -40,9 +42,15 @@ class TestLauncher(unittest.TestCase):
         self._original = launcher_module.messagebox
         launcher_module.messagebox = self.box
 
+        # 用临时预设库，别碰用户本机那份 presets.ini
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.presets = PresetStore(os.path.join(self._tmp.name, "presets.ini"))
+        self.presets.put("example.mid", Assignment(piano1=0, piano2=1))
+        self.presets.set_title("example.mid", "测试标题")
+
         self.config = Config()
         self.config.window.fullscreen = False
-        self.presets = PresetStore(os.path.join(HERE, "presets.ini"))
         self.launcher = Launcher(self.config, self.presets)
         self.launcher.root.withdraw()
         self.launcher._load(EXAMPLE)
@@ -74,6 +82,10 @@ class TestLauncher(unittest.TestCase):
                    if c.winfo_class() == "Button"]
         self.assertGreaterEqual(buttons[-1].winfo_height(),
                                 buttons[-1].winfo_reqheight())
+
+    def test_title_field_fills_from_preset(self) -> None:
+        """选了曲子就把存过的标题填进输入框。"""
+        self.assertEqual(self.launcher.title_var.get(), "测试标题")
 
     def test_rows_match_tracks(self) -> None:
         self.assertEqual(len(self.launcher.rows), self.launcher.song.track_count)

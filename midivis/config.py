@@ -109,7 +109,9 @@ class Config:
             return cls(path=target)
 
         parser = configparser.ConfigParser()
-        parser.read(target, encoding="utf-8")
+        # utf-8-sig：用记事本改过一次就会带上 BOM，直接 utf-8 读会把 BOM 当成
+        # section 名的一部分，报 MissingSectionHeaderError。
+        parser.read(target, encoding="utf-8-sig")
         config = cls(path=target)
 
         window = parser["window"] if parser.has_section("window") else None
@@ -397,21 +399,26 @@ class PresetStore:
         self.songs: dict[str, Assignment] = {}
         self.keys: dict[str, str] = {}
         self.grids: dict[str, int] = {}
+        self.titles: dict[str, str] = {}
         self.load()
 
     def load(self) -> None:
         self.songs = {}
         self.keys = {}
         self.grids = {}
+        self.titles = {}
         if not self.path.exists():
             return
         parser = configparser.ConfigParser()
-        parser.read(self.path, encoding="utf-8")
+        parser.read(self.path, encoding="utf-8-sig")
         for name in parser.sections():
             section = parser[name]
             key = section.get("key", "").strip()
             if key:
                 self.keys[name] = key
+            title = section.get("title", "").strip()
+            if title:
+                self.titles[name] = title
             raw_grid = section.get("drum_grid", "").strip()
             if raw_grid.isdigit() and int(raw_grid) in (4, 5, 6, 7):
                 self.grids[name] = int(raw_grid)
@@ -425,6 +432,17 @@ class PresetStore:
 
     def get_key(self, filename: str) -> str | None:
         return self.keys.get(filename) or None
+
+    def get_title(self, filename: str) -> str | None:
+        """顶栏自定义标题；None 表示用文件名。"""
+        return self.titles.get(filename) or None
+
+    def set_title(self, filename: str, title: str | None) -> None:
+        if title and title.strip():
+            self.titles[filename] = title.strip()
+        else:
+            self.titles.pop(filename, None)
+        self.save()
 
     def get_grid(self, filename: str) -> int | None:
         """这首歌上次选的鼓谱规格；None 表示按 settings.ini / 自动。"""
@@ -461,6 +479,7 @@ class PresetStore:
             for slot, label in assignment.labels:
                 section[f"label.{slot}"] = label
             section["key"] = self.keys.get(name, "")
+            section["title"] = self.titles.get(name, "")
             grid = self.grids.get(name)
             section["drum_grid"] = "" if grid is None else str(grid)
             parser[name] = section
