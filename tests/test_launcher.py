@@ -87,6 +87,23 @@ class TestLauncher(unittest.TestCase):
         """选了曲子就把存过的标题填进输入框。"""
         self.assertEqual(self.launcher.title_var.get(), "测试标题")
 
+    def test_misc_labels_are_collected_per_track(self) -> None:
+        """杂项两条轨道各填各的名字，不能互相覆盖（这是之前的 bug）。"""
+        for row, name in zip(self.launcher.rows, ("甲", "乙")):
+            row["mode"].set(SLOT_TO_LABEL["misc"])
+            row["label"].set(name)
+        assignment = self.launcher._collect()
+        self.assertIsNotNone(assignment, self.box.calls)
+        self.assertEqual(assignment.label_for("misc", 0), "甲")
+        self.assertEqual(assignment.label_for("misc", 1), "乙")
+
+        # 回填到界面也要各回各位
+        for row in self.launcher.rows:
+            row["label"].set("")
+        self.launcher._apply(assignment)
+        self.assertEqual([row["label"].get() for row in self.launcher.rows],
+                         ["甲", "乙"])
+
     def test_rows_match_tracks(self) -> None:
         self.assertEqual(len(self.launcher.rows), self.launcher.song.track_count)
         self.assertEqual([r["track"].index for r in self.launcher.rows], [0, 1])

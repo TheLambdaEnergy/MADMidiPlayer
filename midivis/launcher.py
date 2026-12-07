@@ -392,16 +392,17 @@ class Launcher:
             })
 
     def _apply(self, assignment: Assignment) -> None:
-        labels = dict(assignment.labels)
         mapping: dict[int, tuple[str, str]] = {}
         for slot, index in (("drum", assignment.drum),
                             ("piano1", assignment.piano1),
                             ("piano2", assignment.piano2),
                             ("chord", assignment.chord)):
             if index is not None:
-                mapping[index] = (slot, labels.get(slot, ""))
+                mapping[index] = (slot, assignment.label_for(slot) or "")
         for index in assignment.misc:
-            mapping.setdefault(index, ("misc", labels.get("misc", "")))
+            # 杂项是多条轨道共用一格，名字按轨道号取
+            mapping.setdefault(index, ("misc",
+                                       assignment.label_for("misc", index) or ""))
 
         for row in self.rows:
             slot, label = mapping.get(row["track"].index, (None, ""))
@@ -434,7 +435,7 @@ class Launcher:
                     return None
                 misc.append(index)
                 if label:
-                    labels.append(("misc", label))
+                    labels.append((f"misc.{index}", label))
                 continue
 
             if slot in used:

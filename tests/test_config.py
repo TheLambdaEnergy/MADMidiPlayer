@@ -291,6 +291,41 @@ class TestPresetStore(unittest.TestCase):
             store.put("a.mid", Assignment(piano1=0), key="Gb")
             self.assertEqual(PresetStore(path).get_title("a.mid"), "标题")
 
+    def test_misc_labels_survive_save_and_load(self) -> None:
+        """杂项每个乐器的名字按轨道号存，不能互相覆盖。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            store = PresetStore(path)
+            store.put("a.mid", Assignment(
+                misc=(3, 5), labels=(("misc.3", "单簧管"), ("misc.5", "双簧管"))))
+
+            assignment = PresetStore(path).get("a.mid")
+            self.assertEqual(assignment.misc, (3, 5))
+            self.assertEqual(assignment.label_for("misc", 3), "单簧管")
+            self.assertEqual(assignment.label_for("misc", 5), "双簧管")
+
+    def test_misc_labels_round_trip_through_cli_syntax(self) -> None:
+        assignment = parse_assignment("misc=11:Clarinet,12:Oboe;drum=2")
+        self.assertEqual(assignment.misc, (11, 12))
+        self.assertEqual(assignment.label_for("misc", 11), "Clarinet")
+        self.assertEqual(assignment.label_for("misc", 12), "Oboe")
+        # 写回去再解析，结果不变
+        again = parse_assignment(format_assignment(assignment))
+        self.assertEqual(again.misc, (11, 12))
+        self.assertEqual(again.label_for("misc", 12), "Oboe")
+
+    def test_legacy_bare_misc_label_is_dropped(self) -> None:
+        """修复前的裸 label.misc 是死数据（那时压根没生效），读入时丢掉。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "presets.ini"
+            path.write_text(
+                "[a.mid]\nmisc = 3,5\nlabel.misc = 旧名字\n"
+                "label.misc.5 = 双簧管\n", encoding="utf-8")
+            assignment = PresetStore(path).get("a.mid")
+            self.assertIsNone(assignment.label_for("misc"))          # 裸键没了
+            self.assertIsNone(assignment.label_for("misc", 3))
+            self.assertEqual(assignment.label_for("misc", 5), "双簧管")
+
     def test_ignores_bad_grid_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "presets.ini"

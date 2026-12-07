@@ -78,12 +78,20 @@ class Assignment:
     chord: int | None = None
     misc: tuple[int, ...] = ()
 
-    #: 用户填写的乐器名（覆盖轨道名）。键是槽位名，如 {"piano1": "The Grand 3"}
+    #: 用户填写的乐器名（覆盖轨道名）。键是槽位名，如 {"piano1": "The Grand 3"}；
+    #: 杂项区有多条轨道，键写成 ``misc.<轨道序号>`` 区分。
     labels: tuple[tuple[str, str], ...] = ()
 
-    def label_for(self, slot: str) -> str | None:
-        for key, value in self.labels:
-            if key == slot:
+    def label_for(self, slot: str, track: int | None = None) -> str | None:
+        """取用户填的显示名。
+
+        ``track`` 给定时只认 ``<slot>.<track>``——杂项区一格里塞多条轨道，只有
+        按轨道号才分得清谁的名字是谁的；退回到裸 ``misc`` 会让三个乐器都显示成
+        同一个名字，所以不给这个回退。
+        """
+        key = slot if track is None else f"{slot}.{track}"
+        for name, value in self.labels:
+            if name == key:
                 return value
         return None
 
@@ -568,7 +576,7 @@ def _compile_misc(song: Song, assignment: Assignment, settings: Settings,
         instruments.append(
             MiscInstrument(
                 track_index=index,
-                name=track.display_name,
+                name=assignment.label_for(SLOT_MISC, index) or track.display_name,
                 name_states=_name_states(track.notes, song.tempos, settings.note_cap, flats),
                 note_count=track.note_count,
                 notes=track.notes,

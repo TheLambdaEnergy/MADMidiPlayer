@@ -245,6 +245,25 @@ class TestCompileShow(unittest.TestCase):
         self.assertEqual(show.metadata["节拍"], "4/4")
         self.assertEqual(show.metadata["标题"], "example.mid")
 
+    def test_misc_labels_are_per_track(self) -> None:
+        """杂项每个乐器各自的名字（这是之前的 bug：填了不生效）。"""
+        assignment = Assignment(misc=(0, 1),
+                                labels=(("misc.0", "甲"), ("misc.1", "乙")))
+        show = compile_show(self.song, assignment)
+        self.assertEqual([i.name for i in show.misc.instruments], ["甲", "乙"])
+
+    def test_misc_label_falls_back_to_track_name(self) -> None:
+        assignment = Assignment(misc=(0,), labels=(("misc.1", "别的轨道"),))
+        show = compile_show(self.song, assignment)
+        self.assertEqual(show.misc.instruments[0].name,
+                         self.song.tracks[0].display_name)
+
+    def test_bare_misc_label_is_ignored(self) -> None:
+        """老预设里的裸 misc 键会让所有乐器同名，所以不生效。"""
+        assignment = Assignment(misc=(0, 1), labels=(("misc", "都叫这个"),))
+        show = compile_show(self.song, assignment)
+        self.assertNotIn("都叫这个", [i.name for i in show.misc.instruments])
+
     def test_title_overrides_filename(self) -> None:
         show = compile_show(self.song, Assignment(piano1=0), title="我的标题")
         self.assertEqual(show.display_title, "我的标题")

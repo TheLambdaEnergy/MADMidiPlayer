@@ -325,8 +325,18 @@ def parse_assignment(text: str) -> Assignment:
 
         if key == "misc":
             for part in value.split(","):
-                if part.strip():
-                    misc.append(_index(part))
+                part = part.strip()
+                if not part:
+                    continue
+                # misc 里每条轨道可以带自己的显示名：misc=11:Clarinet,12:Oboe
+                name = None
+                if ":" in part:
+                    part, name = part.split(":", 1)
+                    part, name = part.strip(), name.strip()
+                index = _index(part)
+                misc.append(index)
+                if name:
+                    labels.append((f"misc.{index}", name))
             continue
         if key not in ("drum", "piano", "chord"):
             raise CompileError(f"未知的槽位 {key!r}。可用：drum / piano / chord / misc")
@@ -386,7 +396,11 @@ def format_assignment(assignment: Assignment) -> str:
         label = labels.get(slot)
         parts.append(f"{cli_key}={index}" + (f":{label}" if label else ""))
     if assignment.misc:
-        parts.append("misc=" + ",".join(str(i) for i in assignment.misc))
+        items = []
+        for index in assignment.misc:
+            name = labels.get(f"misc.{index}")
+            items.append(f"{index}:{name}" if name else str(index))
+        parts.append("misc=" + ",".join(items))
     return ";".join(parts)
 
 
@@ -506,10 +520,14 @@ def _assignment_from_section(section) -> Assignment:
     except ValueError:
         raise CompileError(f"misc 里不是轨道序号：{misc_raw!r}") from None
 
+    # 裸的 label.misc 是修复前的遗留：那时杂项的名字按槽位存，多条轨道共用
+    # 一个键、且根本没被用上。现在按轨道存 label.misc.<序号>，这个旧键永远是
+    # 死数据，直接丢掉（下一次保存就把它从文件里清掉）。
     labels = tuple(
         (key[len("label."):], value.strip())
         for key, value in section.items()
         if key.startswith("label.") and value.strip()
+        and key[len("label."):] != "misc"
     )
     return Assignment(
         drum=index_of("drum"),
