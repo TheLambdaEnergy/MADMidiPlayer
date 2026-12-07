@@ -2,8 +2,9 @@
 
 针对「字符显示不平滑」做了三件事（这是 P3 修改的重点，见 README）：
 
-1. **按字形分字体**：ASCII 走 OCR A Extended，中日韩走等线（DengXian）。
-   一个字符串里两种字形混排时，按字符切成若干段，各自用对应字体排版。
+1. **按字形分字体**：ASCII 走 OCR-A（`fonts/OCRA.ttf`，公共领域），中日韩走
+   等线（DengXian）。一个字符串里两种字形混排时，按字符切成若干段，各自用
+   对应字体排版。
 2. **超采样再缩回**：文字先在 3 倍尺寸上光栅化，再用 LANCZOS 缩到目标尺寸。
    Pillow 的 `ImageDraw.text` 只有 FreeType 的直接栅格化，小字号下笔画会锯齿；
    3 倍超采样等于自己做一个灰度抗锯齿，视觉上接近「次像素平滑」的效果。
@@ -15,6 +16,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections import OrderedDict
 from math import ceil
 from typing import Iterable
@@ -28,29 +30,55 @@ from ..theme import RGB
 # --------------------------------------------------------------------------- #
 _WINDIR = os.environ.get("WINDIR", r"C:\Windows")
 
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _bundled(*names: str) -> tuple[str, ...]:
+    """仓库自带字体（``fonts/`` 目录）的候选路径，排在系统字体前面。
+
+    源码运行与 PyInstaller 打包两种情形都认：前者相对仓库根，后者由
+    ``--add-data "fonts;fonts"`` 放到 ``sys._MEIPASS`` 下。
+    """
+    bases = [_ROOT]
+    unpacked = getattr(sys, "_MEIPASS", None)
+    if unpacked:
+        bases.append(unpacked)
+    return tuple(os.path.join(base, "fonts", name)
+                 for base in bases for name in names)
+
+
+def _system(*names: str) -> tuple[str, ...]:
+    return tuple(os.path.join(_WINDIR, "Fonts", name) for name in names)
+
+
 #: (字体族, 粗体) → 候选路径。第一个存在的就是它。
 _FONT_CANDIDATES: dict[tuple[str, bool], tuple[str, ...]] = {
     ("ascii", False): (
-        os.path.join(_WINDIR, "Fonts", "OCRAEXT.TTF"),      
-        os.path.join(_WINDIR, "Fonts", "consola.ttf"),
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        _bundled("OCRA.ttf")                     # 公共领域，随仓库分发
+        + _system("OCRAEXT.TTF")                 # 系统里的 OCR A Extended（商业字体）
+        + _system("consola.ttf")
+        + ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",)
     ),
     ("ascii", True): (
-        os.path.join(_WINDIR, "Fonts", "OCRAEXT.TTF"),       # OCR A Extended 只有一个字重
-        os.path.join(_WINDIR, "Fonts", "consolab.ttf"),
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+        _bundled("OCRABold.ttf", "OCRA.ttf")
+        + _system("OCRAEXT.TTF")
+        + _system("consolab.ttf")
+        + ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",)
     ),
     ("cjk", False): (
-        os.path.join(_WINDIR, "Fonts", "Deng.ttf"),          # 等线
-        os.path.join(_WINDIR, "Fonts", "msyh.ttc"),
-        "/System/Library/Fonts/PingFang.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        _bundled("NotoSansCJKsc-Regular.otf", "SarasaMonoSC-Regular.ttf")
+        + _system("Deng.ttf")                    # 等线
+        + _system("msyh.ttc")
+        + ("/System/Library/Fonts/PingFang.ttc",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
     ),
     ("cjk", True): (
-        os.path.join(_WINDIR, "Fonts", "Dengb.ttf"),
-        os.path.join(_WINDIR, "Fonts", "msyhbd.ttc"),
-        "/System/Library/Fonts/PingFang.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        _bundled("NotoSansCJKsc-Bold.otf", "SarasaMonoSC-Bold.ttf",
+                 "NotoSansCJKsc-Regular.otf", "SarasaMonoSC-Regular.ttf")
+        + _system("Dengb.ttf")
+        + _system("msyhbd.ttc")
+        + ("/System/Library/Fonts/PingFang.ttc",
+           "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")
     ),
 }
 

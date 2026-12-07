@@ -257,8 +257,12 @@ class Track:
 
     @property
     def display_name(self) -> str:
-        """空名的轨道给个占位，避免界面上出现空白点击区。"""
-        return self.name.strip() or f"轨道 #{self.index}"
+        """空名的轨道给个占位，避免界面上出现空白点击区。
+
+        用英文是因为它会被画到画面上（钢琴区标题、杂项乐器名），而画面上的
+        字形只有 OCR-A 与中文字体两套，占位串走同一套 ASCII 更整齐。
+        """
+        return self.name.strip() or f"Track #{self.index}"
 
     def notes_by_start(self) -> tuple[Note, ...]:
         """按起始时间排序（已缓存的顺序，导入时排好）。"""

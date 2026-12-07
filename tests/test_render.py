@@ -10,6 +10,7 @@ import hashlib
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from midivis.drums import DrumGrid, DrumHit, DrumPattern
 from midivis.midi_io import load
@@ -115,8 +116,30 @@ class TestFonts(unittest.TestCase):
         cjk_path = font_path("cjk", False)
         self.assertIsNotNone(ascii_path)
         self.assertIsNotNone(cjk_path)
-        self.assertIn("OCRAEXT", ascii_path.upper())
-        self.assertIn("DENG", cjk_path.upper())
+        # ASCII 优先用仓库自带的 OCR-A（公共领域），系统字体只是兜底
+        self.assertTrue(ascii_path.endswith("OCRA.ttf"), ascii_path)
+        self.assertIn("FONTS", ascii_path.upper())
+        self.assertTrue(cjk_path.lower().endswith((".ttf", ".ttc", ".otf")), cjk_path)
+
+    def test_bundled_fonts_shipped(self) -> None:
+        """字体文件必须随仓库走，否则换台机器就退回系统字体。"""
+        here = Path(__file__).resolve().parent.parent
+        for name in ("OCRA.ttf", "OCRABold.ttf"):
+            path = here / "fonts" / name
+            self.assertTrue(path.exists(), f"缺少 fonts/{name}")
+            self.assertGreater(path.stat().st_size, 4096)
+
+    def test_ellipsize_fits_width(self) -> None:
+        """顶栏标题放不下时截断并补省略号，不能压到右边的 BPM。"""
+        from midivis.render.scenes import _ellipsize
+
+        canvas = PilCanvas(400, 80, (0, 0, 0), 1.0)
+        text = "A VERY LONG TITLE " * 10
+        result = _ellipsize(canvas, text, 200.0, 24)
+        self.assertTrue(result.endswith("..."))
+        self.assertLessEqual(canvas.text_width(result, 24), 200.0)
+        # 宽度本来就够就不动它
+        self.assertEqual(_ellipsize(canvas, "SHORT", 200.0, 24), "SHORT")
 
     def test_split_runs(self) -> None:
         self.assertEqual(split_runs("BPM 168"), [("BPM 168", "ascii")])

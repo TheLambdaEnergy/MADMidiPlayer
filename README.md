@@ -140,7 +140,7 @@ drum_grid =
 
 ### 调（调式）
 
-顶栏右侧显示调。优先读 MIDI 文件自带的调号；文件没写调号时显示「未指定」，可以在
+顶栏右侧显示调。优先读 MIDI 文件自带的调号；文件没写调号时显示 `UNDEFINED`，可以在
 **启动器左侧的「调」输入框**里填，或命令行 `--key Gb`。填过一次就按文件名记住。
 
 写法：大调直接写音名（`Gb`、`F#`、`C`），小调加 `m`（`Am`、`C#m`）。它会同时影响
@@ -206,6 +206,7 @@ midivis/
     frame.py     离屏出图 / 接触表 / 定帧序列导出
   report.py      文本报告 / JSON
   __main__.py    CLI
+fonts/            随程序分发的字体（OCR-A，公共领域）
 tests/
   test_parse.py     解析层
   test_analysis.py  小节 / 和弦 / 鼓谱 / 编译
@@ -215,15 +216,33 @@ tests/
 
 ## 字体与字符平滑
 
-**字体**：ASCII 用 `OCRAEXT.TTF`（OCR A Extended），其余用等线 `Deng.ttf` /
-`Dengb.ttf`。混排时按字符切段，各用各的字体排版（`render/canvas.py: split_runs`）。
+**字体**：ASCII 用 `fonts/OCRA.ttf`（OCR-A，**公共领域**，随仓库分发），其余用等线
+`Deng.ttf` / `Dengb.ttf`。混排时按字符切段，各用各的字体排版
+（`render/canvas.py: split_runs`）。
 
-规则是「**只有可打印 ASCII（0x20–0x7E）走 OCR A Extended，其他一律走等线**」。
+之所以换掉系统里的 OCR A Extended：它是 Monotype 的商业字体，通常随 Microsoft Office
+安装，**不能随程序分发**，而且干净机器上根本没有。`fonts/OCRA.ttf` 是 John Sauter 按
+ANSI X3.17-1977 逐字形比对重建的公共领域字体，正好 24 KB（[Debian copyright 文件
+确认](https://metadata.ftp-master.debian.org/changelogs//main/f/fonts-ocr-a/fonts-ocr-a_1.0-11_copyright)）。
+候选链是「仓库自带 → 系统 OCR A Extended → consola」，所以字体目录丢了也还能跑。
+
+规则是「**只有可打印 ASCII（0x20–0x7E）走 OCR-A，其他一律走中文字体**」。
 之前只把中日韩判给等线，结果 `·`（U+00B7）、`—`（U+2014）这类拉丁补充标点落到
 OCR A Extended，字体里没有字形，就画成了「豆腐块」——当时未命名的和弦显示成
 `C□A□B`。现在这些字符走等线；同时把和弦音级的分隔符换成空格，双保险。
 
-> **待办**：等线只是「暂时替代」，将来换成正式的中文界面字体。
+**画面上的兜底文案一律英文**，因为 OCR-A 一个汉字都没有，中英混排会显得割裂：
+
+| 场景 | 显示 |
+|---|---|
+| 文件没有调号 | `UNDEFINED`（原来是「未指定」） |
+| 轨道没有名字 | `Track #3`（原来是「轨道 #3」） |
+| 速度有变化 | `BPM ~168`（原来是 `≈168`，`≈` 也是非 ASCII） |
+
+顶栏标题会按右侧信息簇的剩余宽度自动缩字号，仍放不下就截断成 `...`，不会和 BPM 撞。
+
+> **待办**：等线只是「暂时替代」，将来换成正式的中文界面字体（或在另一分支换
+> Sarasa Mono SC，见 git 分支 `sarasa-mono`）。
 
 **不平滑的根源**：Pillow 的 `ImageDraw.text` 是 FreeType 直接栅格化到目标字号，
 没有超采样，也不做亚像素定位。OCR A Extended 是细笔画单线字体，小字号下最容易

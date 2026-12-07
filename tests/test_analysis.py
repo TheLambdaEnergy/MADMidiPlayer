@@ -245,6 +245,21 @@ class TestCompileShow(unittest.TestCase):
         self.assertEqual(show.metadata["节拍"], "4/4")
         self.assertEqual(show.metadata["标题"], "example.mid")
 
+    def test_key_undefined_uses_english(self) -> None:
+        """文件没有调号时画面上写 UNDEFINED（画面上的兜底一律英文）。"""
+        from dataclasses import replace as _replace
+
+        song = _replace(self.song, key=None)
+        show = compile_show(song, Assignment(piano1=0))
+        self.assertIsNone(show.key)
+        self.assertEqual(show.metadata["调"], "UNDEFINED")
+
+    def test_unnamed_track_uses_english_placeholder(self) -> None:
+        from dataclasses import replace as _replace
+
+        track = _replace(self.song.tracks[0], name="   ")
+        self.assertEqual(track.display_name, f"Track #{track.index}")
+
     def test_misc_labels_are_per_track(self) -> None:
         """杂项每个乐器各自的名字（这是之前的 bug：填了不生效）。"""
         assignment = Assignment(misc=(0, 1),

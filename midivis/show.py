@@ -249,7 +249,7 @@ class Show:
     def metadata(self) -> dict[str, str]:
         """元数据区：标题、调、节拍、速度。调写成大调名（如 ``Gb``）。"""
         song = self.song
-        key_text = self.key.short if self.key is not None else "未指定"
+        key_text = self.key.short if self.key is not None else "UNDEFINED"
         return {
             "标题": self.display_title,
             "调": key_text,

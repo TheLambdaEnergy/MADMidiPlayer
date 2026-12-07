@@ -331,9 +331,6 @@ def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
     show = views.show
     song = show.song
 
-    # 顶栏左侧：用户填了标题就显示标题，否则显示文件名
-    canvas.text((rect.x, rect.cy), show.display_title, 26, theme.ink, anchor="lm")
-
     # 最右一格：平时是节拍器；等待开始时改显示倒计时数字。
     # 播放前的节拍器本来没有意义，借用它的位置可以保证任何文件名都不会被压到。
     # 后面那簇文字固定从 rect.right - 52 起算，所以两种情况都不会抖动。
@@ -351,11 +348,22 @@ def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
     x = rect.right - 52
 
     bpm = song.tempos.bpm_at_start
-    prefix = "≈" if show.song.tempo_change_count > 1 else ""
+    prefix = "~" if show.song.tempo_change_count > 1 else ""
     for text in (show.metadata["调"], show.metadata["节拍"], f"BPM {prefix}{bpm:.0f}"):
         width = canvas.text_width(text, 24)
         canvas.text((x, rect.cy), text, 24, theme.ink, anchor="rm")
         x -= width + 24
+    cluster_left = x + 24
+
+    # 顶栏左侧：用户填了标题就显示标题，否则显示文件名。
+    # 右侧那簇文字先画，这里才知道还剩多宽——"UNDEFINED" 比原来的「未指定」长得多，
+    # 不约束宽度就会和 BPM 撞在一起（长文件名的实测截图里确实撞过）。
+    title = show.display_title
+    available = max(40.0, cluster_left - rect.x - 14)
+    title_size = canvas.fit_size(title, available, 26, 15)
+    if canvas.text_width(title, title_size) > available:
+        title = _ellipsize(canvas, title, available, title_size)
+    canvas.text((rect.x, rect.cy), title, title_size, theme.ink, anchor="lm")
 
     canvas.hline(rect.x, rect.right, rect.bottom, theme.step(5), 1)
 
@@ -363,6 +371,18 @@ def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
 # --------------------------------------------------------------------------- #
 # 面板外框
 # --------------------------------------------------------------------------- #
+def _ellipsize(canvas: PilCanvas, text: str, max_width: float,
+               size: float) -> str:
+    """缩字号也放不下时，从尾部截断并补上 ASCII 省略号。"""
+    if canvas.text_width(text, size) <= max_width:
+        return text
+    suffix = "..."
+    cut = text
+    while cut and canvas.text_width(cut + suffix, size) > max_width:
+        cut = cut[:-1]
+    return (cut.rstrip() + suffix) if cut else ""
+
+
 def _frame(canvas: PilCanvas, rect: Rect, theme: Theme) -> None:
     canvas.draw.rectangle(
         [round(rect.x), round(rect.y), round(rect.right) - 1, round(rect.bottom) - 1],
