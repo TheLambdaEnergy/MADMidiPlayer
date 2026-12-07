@@ -1,36 +1,45 @@
 # 随程序分发的字体
 
-## OCRA.ttf / OCRABold.ttf
+本分支（`sarasa-mono`）用 **Sarasa Mono SC** 一款字体同时覆盖拉丁与中日韩。
 
-- **字体名**：OCR-A（Regular / Bold）
-- **作者**：John Sauter
-- **许可**：**Public Domain（公共领域）**
-- **来源**：<https://sourceforge.net/projects/ocr-a-font/>
-  本仓库的两份文件取自 Debian 的 `fonts-ocr-a` 二进制包
-  （`/usr/share/fonts/truetype/ocr-a/`），该包的
-  [copyright 文件](https://metadata.ftp-master.debian.org/changelogs//main/f/fonts-ocr-a/fonts-ocr-a_1.0-11_copyright)
-  明确写着 `License: Public Domain`。
+## SarasaMonoSC-Regular.ttf
 
-作者自述：
+- **字体名**：Sarasa Mono SC（更纱黑体 Mono）
+- **作者**：Renzhi Li（Belleve Invis）
+- **许可**：**SIL Open Font License 1.1**
+- **来源**：<https://github.com/be5invis/Sarasa-Gothic>，v1.0.44 的
+  `SarasaMonoSC-TTF-Unhinted-1.0.44.7z` 解包所得
+- **码位**：51,254（ASCII 全、CJK 统一表意全、假名、韩文、♯ ♭ ♮ 与 𝄪 𝄫）
+- **等宽**：拉丁 500/1000 em，CJK 1000/1000 em —— **CJK 正好两倍宽**
 
-> The OCR-A font was developed by ANSI to be readable by the computers of the
-> 1960s. A site license for the OCR-A font is very expensive, so I undertook to
-> create a free font. I started with the MetaFont definitions, used FontForge and
-> potrace to construct a TrueType font, then assigned each glyph a Unicode code
-> point. I visually compared the resulting character shapes with ANSI X3.17-1977.
+它是 Inter（拉丁）与思源黑体（CJK）合成的字体，再把两者压到同一套等宽网格上。
+所以中英混排不会出现宽度或基线不一致，也不会因为缺字回退到别的字体。
 
-公共领域意味着**不需要带许可文件、也不需要署名**，这里保留说明只是出于礼貌，
-并方便日后追溯来源。
+### OFL 的注意点
 
-## 为什么不用系统的 OCR A Extended
+版权行里带了 Adobe 的 `Reserved Font Name 'Source'`（思源那条随合成字体传下来）：
 
-那是 Monotype 的商业字体，通常随 Microsoft Office 安装，不能随程序分发；换一台
-没装 Office 的机器就只剩 `consola` 兜底，字形完全变样。OCR-A 与它同源（都出自
-ANSI X3.17-1977），字形几乎一致，但要宽约 20%、高约 18%，所以排版略有区别。
+> Portions Copyright (c) 2014-2021 Adobe Systems Incorporated, with Reserved
+> Font Name 'Source'.
+
+- **原样打包**：无额外义务，带上本文件里的 OFL 声明即可；
+- **若要子集化/改动**：衍生字体的名字里不能出现 `Source`，改叫 `MADMidiCJK`
+  之类的即可。`Sarasa` 本身不是保留名。
+
+完整许可文本见 OFL 1.1 官方页面：<https://openfontlicense.org>
+
+## 为什么不用系统的等线 / OCR A Extended
+
+- **等线**：Windows 自带，不能随程序分发；换台机器就没了。
+- **OCR A Extended**：Monotype 商业字体，通常随 Microsoft Office 安装，同样不能分发。
 
 ## 字形范围
 
-只有 114 个码位：95 个可打印 ASCII + 19 个符号（`£ ¥ ¦ ´ · ¸ ¿ Ä Å Æ Ñ Ø ö ü` 等）。
-程序只把 0x20–0x7E 交给它，其余字符走中文字体，所以足够。
+覆盖 51,254 个码位，包括 `♯ ♭ ♮`（U+266D–U+266F）与 `𝄪 𝄫`（U+1D12A/1D12B）。
+不过**程序仍然用 ASCII 的 `F#` / `Gb` 写音名**——保留 OCR 时代的书写习惯，
+也避免全角升降号把等宽网格撑开（这个词形宽度恰好没问题，但换字体就不一定了）。
 
-它**没有**升降号字形（`♯ ♭ ♮`），所以音名一律写成 ASCII 的 `F#` / `Gb`。
+## OCRA.ttf / OCRABold.ttf
+
+仍保留在 `fonts/` 里作为退化兜底（公共领域，见 `master` 分支的说明）。
+Sarasa 文件缺失时会自动用它。

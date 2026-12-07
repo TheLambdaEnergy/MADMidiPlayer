@@ -52,29 +52,34 @@ def _system(*names: str) -> tuple[str, ...]:
 
 
 #: (字体族, 粗体) → 候选路径。第一个存在的就是它。
+#:
+#: 本分支（``sarasa-mono``）把 ASCII 与中日韩**统一到 Sarasa Mono SC**：
+#: 一款文件同时覆盖 5 万多个码位，拉丁与 CJK 都是等宽（CJK 正好 2 倍），
+#: 所以中英混排不会出现宽度/基线不一致，也不会因为缺字回退到别的字体。
 _FONT_CANDIDATES: dict[tuple[str, bool], tuple[str, ...]] = {
     ("ascii", False): (
-        _bundled("OCRA.ttf")                     # 公共领域，随仓库分发
-        + _system("OCRAEXT.TTF")                 # 系统里的 OCR A Extended（商业字体）
+        _bundled("SarasaMonoSC-Regular.ttf")     # OFL 1.1，随仓库分发
+        + _bundled("OCRA.ttf")                   # 公共领域，退化兜底
+        + _system("OCRAEXT.TTF")
         + _system("consola.ttf")
         + ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",)
     ),
     ("ascii", True): (
-        _bundled("OCRABold.ttf", "OCRA.ttf")
+        _bundled("SarasaMonoSC-Bold.ttf", "SarasaMonoSC-Regular.ttf")
+        + _bundled("OCRABold.ttf", "OCRA.ttf")
         + _system("OCRAEXT.TTF")
         + _system("consolab.ttf")
         + ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",)
     ),
     ("cjk", False): (
-        _bundled("NotoSansCJKsc-Regular.otf", "SarasaMonoSC-Regular.ttf")
+        _bundled("SarasaMonoSC-Regular.ttf")
         + _system("Deng.ttf")                    # 等线
         + _system("msyh.ttc")
         + ("/System/Library/Fonts/PingFang.ttc",
            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
     ),
     ("cjk", True): (
-        _bundled("NotoSansCJKsc-Bold.otf", "SarasaMonoSC-Bold.ttf",
-                 "NotoSansCJKsc-Regular.otf", "SarasaMonoSC-Regular.ttf")
+        _bundled("SarasaMonoSC-Bold.ttf", "SarasaMonoSC-Regular.ttf")
         + _system("Dengb.ttf")
         + _system("msyhbd.ttc")
         + ("/System/Library/Fonts/PingFang.ttc",

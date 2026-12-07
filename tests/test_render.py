@@ -116,18 +116,26 @@ class TestFonts(unittest.TestCase):
         cjk_path = font_path("cjk", False)
         self.assertIsNotNone(ascii_path)
         self.assertIsNotNone(cjk_path)
-        # ASCII 优先用仓库自带的 OCR-A（公共领域），系统字体只是兜底
-        self.assertTrue(ascii_path.endswith("OCRA.ttf"), ascii_path)
+        # 本分支：ASCII 与中日韩都走仓库自带的 Sarasa Mono SC
+        self.assertTrue(ascii_path.endswith("SarasaMonoSC-Regular.ttf"), ascii_path)
+        self.assertEqual(ascii_path, cjk_path, "一款字体应当同时覆盖两种字形")
         self.assertIn("FONTS", ascii_path.upper())
-        self.assertTrue(cjk_path.lower().endswith((".ttf", ".ttc", ".otf")), cjk_path)
 
     def test_bundled_fonts_shipped(self) -> None:
         """字体文件必须随仓库走，否则换台机器就退回系统字体。"""
         here = Path(__file__).resolve().parent.parent
-        for name in ("OCRA.ttf", "OCRABold.ttf"):
+        for name in ("SarasaMonoSC-Regular.ttf", "OCRA.ttf"):
             path = here / "fonts" / name
             self.assertTrue(path.exists(), f"缺少 fonts/{name}")
             self.assertGreater(path.stat().st_size, 4096)
+
+    def test_sarasa_covers_cjk_and_latin(self) -> None:
+        """一款字体要同时认得 ASCII 与中文/日文，否则混排会露馅。"""
+        from PIL import ImageFont
+
+        font = ImageFont.truetype(font_path("cjk", False), 24)
+        for text in ("BPM 168", "调节拍速度", "強欲な獣", "ヴォヤージュ"):
+            self.assertGreater(font.getlength(text), 0, text)
 
     def test_ellipsize_fits_width(self) -> None:
         """顶栏标题放不下时截断并补省略号，不能压到右边的 BPM。"""

@@ -216,33 +216,36 @@ tests/
 
 ## 字体与字符平滑
 
-**字体**：ASCII 用 `fonts/OCRA.ttf`（OCR-A，**公共领域**，随仓库分发），其余用等线
-`Deng.ttf` / `Dengb.ttf`。混排时按字符切段，各用各的字体排版
-（`render/canvas.py: split_runs`）。
+> **本分支是 `sarasa-mono`**：字体换成 Sarasa Mono SC 一款全包。`main` 分支用的是
+> 公共领域的 OCR-A + 系统等线，两者画面与文案完全一致，只有字体不同。
 
-之所以换掉系统里的 OCR A Extended：它是 Monotype 的商业字体，通常随 Microsoft Office
-安装，**不能随程序分发**，而且干净机器上根本没有。`fonts/OCRA.ttf` 是 John Sauter 按
-ANSI X3.17-1977 逐字形比对重建的公共领域字体，正好 24 KB（[Debian copyright 文件
-确认](https://metadata.ftp-master.debian.org/changelogs//main/f/fonts-ocr-a/fonts-ocr-a_1.0-11_copyright)）。
-候选链是「仓库自带 → 系统 OCR A Extended → consola」，所以字体目录丢了也还能跑。
+**字体**：拉丁与中日韩都用 `fonts/SarasaMonoSC-Regular.ttf`（**SIL OFL 1.1**，
+随仓库分发，13.4 MB，51,254 个码位）。它由 Inter（拉丁）与思源黑体（CJK）合成，
+并压到同一套等宽网格：拉丁 500/1000 em、CJK 1000/1000 em（正好两倍）。
 
-规则是「**只有可打印 ASCII（0x20–0x7E）走 OCR-A，其他一律走中文字体**」。
-之前只把中日韩判给等线，结果 `·`（U+00B7）、`—`（U+2014）这类拉丁补充标点落到
-OCR A Extended，字体里没有字形，就画成了「豆腐块」——当时未命名的和弦显示成
-`C□A□B`。现在这些字符走等线；同时把和弦音级的分隔符换成空格，双保险。
+好处是中英混排**不会**出现宽度或基线不一致，也不会因为缺字回退到别的字体——
+`restart`/`切割` 这类混合串之前要切成两段各排各的，现在一段就够。
 
-**画面上的兜底文案一律英文**，因为 OCR-A 一个汉字都没有，中英混排会显得割裂：
+候选链是「Sarasa → 仓库自带 OCR-A → 系统 OCR A Extended → consola」，任何一级缺失
+都还能跑。详细的来源与 OFL 注意事项见 `fonts/README.md`。
+
+规则仍然是「**只有可打印 ASCII（0x20–0x7E）走拉丁字体，其他走 CJK 字体**」，只是
+本分支里两者恰好是同一个文件。之前只把中日韩判给等线，结果 `·`（U+00B7）、
+`—`（U+2014）这类拉丁补充标点落到 OCR A Extended，字体里没有字形，就画成了
+「豆腐块」——当时未命名的和弦显示成 `C□A□B`。
+
+**画面上的兜底文案一律英文**：
 
 | 场景 | 显示 |
 |---|---|
-| 文件没有调号 | `UNDEFINED`（原来是「未指定」） |
-| 轨道没有名字 | `Track #3`（原来是「轨道 #3」） |
-| 速度有变化 | `BPM ~168`（原来是 `≈168`，`≈` 也是非 ASCII） |
+| 文件没有调号 | `UNDEFINED` |
+| 轨道没有名字 | `Track #3` |
+| 速度有变化 | `BPM ~168` |
 
 顶栏标题会按右侧信息簇的剩余宽度自动缩字号，仍放不下就截断成 `...`，不会和 BPM 撞。
 
-> **待办**：等线只是「暂时替代」，将来换成正式的中文界面字体（或在另一分支换
-> Sarasa Mono SC，见 git 分支 `sarasa-mono`）。
+> **注意**：Sarasa Mono 自带 `♯ ♭ ♮`（甚至 `𝄪 𝄫`），但程序**仍然用 ASCII 的
+> `F#` / `Gb`**，与 `main` 分支保持一致。
 
 **不平滑的根源**：Pillow 的 `ImageDraw.text` 是 FreeType 直接栅格化到目标字号，
 没有超采样，也不做亚像素定位。OCR A Extended 是细笔画单线字体，小字号下最容易
