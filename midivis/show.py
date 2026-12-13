@@ -245,6 +245,16 @@ class Show:
         """顶栏显示的名字：用户填了标题就用标题，否则用文件名。"""
         return (self.title or "").strip() or self.song.filename
 
+    def timesig_at(self, t: float) -> str:
+        """给定时刻当下的拍号——中途转拍时会跟着变。"""
+        tick = self.song.tempos.s_to_tick(max(0.0, t))
+        return self.song.timesigs.label_at(tick)
+
+    def bpm_at(self, t: float) -> float:
+        """给定时刻当下的速度——中途变速时会跟着变。"""
+        tick = self.song.tempos.s_to_tick(max(0.0, t))
+        return self.song.tempos.bpm_at(tick)
+
     @property
     def metadata(self) -> dict[str, str]:
         """元数据区：标题、调、节拍、速度。调写成大调名（如 ``Gb``）。"""
