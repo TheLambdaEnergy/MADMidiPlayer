@@ -57,6 +57,27 @@ ACCENT = "#d06030"
 PANEL = "#1a1a1a"
 
 
+#: 认作 MIDI 的扩展名（小写比较）
+MIDI_SUFFIXES = (".mid", ".midi")
+
+
+def _midi_files(folder: Path) -> list[Path]:
+    """目录里的 MIDI 文件，按名字排序。
+
+    只遍历一次、统一按小写比较后缀：**Windows 的文件系统不区分大小写**，
+    ``glob("*.mid")`` 和 ``glob("*.MID")`` 返回的是同一批文件，分别 glob 再相加
+    会让每首歌在列表里出现两遍（这就是那个「文件显示两遍」的 bug）。
+    """
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return []
+    return sorted(
+        (p for p in entries if p.is_file() and p.suffix.lower() in MIDI_SUFFIXES),
+        key=lambda p: p.name.lower(),
+    )
+
+
 def _pack_padding(widget: tk.Misc) -> int:
     """取控件在竖直方向上「请求高度之外」还占多少。
 
@@ -267,8 +288,7 @@ class Launcher:
 
     def _fill_files(self) -> None:
         self.file_list.delete(0, "end")
-        folder = Path(default_paths()[0]).parent
-        files = sorted(folder.glob("*.mid")) + sorted(folder.glob("*.MID"))
+        files = _midi_files(Path(default_paths()[0]).parent)
         for path in files:
             self.file_list.insert("end", path.name)
         self.status.configure(text=f"{len(files)} 首曲子")
@@ -286,7 +306,7 @@ class Launcher:
     def _browse(self) -> None:
         chosen = filedialog.askopenfilename(
             title="选择 MIDI 文件",
-            filetypes=[("MIDI", "*.mid *.MID"), ("所有文件", "*.*")],
+            filetypes=[("MIDI", "*.mid *.midi *.MID *.MIDI"), ("所有文件", "*.*")],
         )
         if chosen:
             self._load(chosen)
