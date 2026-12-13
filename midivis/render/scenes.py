@@ -304,9 +304,18 @@ def build_views(show: Show, size: tuple[int, int] = (1280, 720)) -> StageViews:
 # 顶栏
 # --------------------------------------------------------------------------- #
 def beat_position(show: Show, t: float) -> float:
+    """拍位置，单位是「谱面上的拍」。
+
+    分母决定一拍多长：4/4 的一拍是四分音符（= ppq 个 tick），6/8 的一拍是八分
+    音符（= ppq/2）。恒按四分音符算的话，`x/8` 的曲子节拍器会慢一半。
+
+    复合拍（6/8 通常按两拍挥）这里**没有**特殊处理，一律按分母算，行为可预期。
+    """
     song = show.song
     tick = song.tempos.s_to_tick(max(0.0, t))
-    return tick / song.ppq
+    seg = song.timesigs.at(tick)
+    quarter_per_beat = 4 / seg.denominator
+    return tick / (song.ppq * quarter_per_beat)
 
 
 def bar_position(views: StageViews, t: float) -> tuple[int, int]:
@@ -347,9 +356,10 @@ def draw_header(canvas: PilCanvas, views: StageViews, t: float, theme: Theme,
         canvas.text((rect.right, rect.cy), glyph, glyph_size, theme.ink, anchor="rm")
     x = rect.right - 52
 
-    bpm = song.tempos.bpm_at_start
-    prefix = "~" if show.song.tempo_change_count > 1 else ""
-    for text in (show.metadata["调"], show.metadata["节拍"], f"BPM {prefix}{bpm:.0f}"):
+    # 拍号与速度都取「当下这一刻」的值：中途转拍/变速时顶栏跟着变，才和卷帘里
+    # 的小节号一致（小节切分本来就是按当时的拍号算的）。
+    bpm = show.bpm_at(t)
+    for text in (show.metadata["调"], show.timesig_at(t), f"BPM {bpm:.0f}"):
         width = canvas.text_width(text, 24)
         canvas.text((x, rect.cy), text, 24, theme.ink, anchor="rm")
         x -= width + 24

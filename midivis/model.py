@@ -102,6 +102,14 @@ class TempoMap:
     def bpm_at_start(self) -> float:
         return 60e6 / self.segments[0].us_per_beat
 
+    def at(self, tick: float) -> TempoSegment:
+        """给定 tick 所在的速度段。"""
+        return self.segments[bisect_right(self._ticks, tick) - 1]
+
+    def bpm_at(self, tick: float) -> float:
+        """给定位置的速度（BPM）。MIDI 的速度总以四分音符为单位。"""
+        return 60e6 / self.at(tick).us_per_beat
+
     def tick_to_s(self, tick: float) -> float:
         seg = self.segments[bisect_right(self._ticks, tick) - 1]
         return seg.sec + (tick - seg.tick) * seg.us_per_beat / 1e6 / self.ppq
@@ -156,10 +164,25 @@ class TimeSignatureMap:
         seg = self.at(tick)
         return seg.numerator * self.ppq * 4 / seg.denominator
 
+    def label_at(self, tick: float) -> str:
+        """给定位置当下的拍号写法，如 ``4/4``。"""
+        seg = self.at(tick)
+        return f"{seg.numerator}/{seg.denominator}"
+
     @property
     def display(self) -> str:
-        seg = self.segments[0]
-        return f"{seg.numerator}/{seg.denominator}"
+        """报告用：把整首曲子的拍号变化列出来。
+
+        画面上顶栏用的是 :meth:`label_at`，会跟着播放位置变；这里给的是静态摘要，
+        这样「中途转 3/4」在报告里一眼能看出来，而不是只写第一段的 4/4。
+        """
+        labels = [f"{s.numerator}/{s.denominator}" for s in self.segments]
+        if len(labels) == 1:
+            return labels[0]
+        text = " → ".join(labels[:4])
+        if len(labels) > 4:
+            text += f" → …（共 {len(labels)} 段）"
+        return text
 
 
 # --------------------------------------------------------------------------- #

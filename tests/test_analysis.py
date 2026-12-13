@@ -260,6 +260,51 @@ class TestCompileShow(unittest.TestCase):
         track = _replace(self.song.tracks[0], name="   ")
         self.assertEqual(track.display_name, f"Track #{track.index}")
 
+    def test_timesig_follows_changes(self) -> None:
+        """中途转拍时，顶栏取的拍号要跟着变（原来永远是第一段）。"""
+        from dataclasses import replace as _replace
+
+        from midivis.model import TimeSignatureMap
+
+        ppq = self.song.ppq
+        timesigs = TimeSignatureMap.build(ppq, [(0, 4, 4), (ppq * 4, 3, 4)])
+        show = compile_show(_replace(self.song, timesigs=timesigs),
+                            Assignment(piano1=0))
+        # 第 4 拍处转 3/4；176 BPM 下约 1.364 s
+        self.assertEqual(show.timesig_at(0.0), "4/4")
+        self.assertEqual(show.timesig_at(1.0), "4/4")
+        self.assertEqual(show.timesig_at(1.5), "3/4")
+
+    def test_timesig_summary_lists_changes(self) -> None:
+        """报告里的摘要把变化列出来，而不是只写第一段。"""
+        from dataclasses import replace as _replace
+
+        from midivis.model import TimeSignatureMap
+
+        ppq = self.song.ppq
+        timesigs = TimeSignatureMap.build(ppq, [(0, 4, 4), (ppq * 4, 3, 4)])
+        show = compile_show(_replace(self.song, timesigs=timesigs),
+                            Assignment(piano1=0))
+        self.assertEqual(show.metadata["节拍"], "4/4 → 3/4")
+        # 只有一段时保持简洁
+        self.assertEqual(
+            compile_show(self.song, Assignment(piano1=0)).metadata["节拍"], "4/4")
+
+    def test_bpm_follows_tempo_changes(self) -> None:
+        """中途变速时 BPM 也要跟着变。"""
+        from dataclasses import replace as _replace
+
+        from midivis.model import TempoMap
+
+        ppq = self.song.ppq
+        # 0 tick 起 120 BPM，第 4 拍起 240 BPM（第 4 拍落在 2.0 s）
+        tempos = TempoMap.build(ppq, [(0, 500_000), (ppq * 4, 250_000)])
+        show = compile_show(_replace(self.song, tempos=tempos),
+                            Assignment(piano1=0))
+        self.assertAlmostEqual(show.bpm_at(0.0), 120.0, places=3)
+        self.assertAlmostEqual(show.bpm_at(1.0), 120.0, places=3)
+        self.assertAlmostEqual(show.bpm_at(2.5), 240.0, places=3)
+
     def test_misc_labels_are_per_track(self) -> None:
         """杂项每个乐器各自的名字（这是之前的 bug：填了不生效）。"""
         assignment = Assignment(misc=(0, 1),

@@ -319,6 +319,21 @@ class TestViews(unittest.TestCase):
         # 176 BPM，1 拍 ≈ 0.341 s
         self.assertAlmostEqual(beat_position(show, 0.341), 1.0, places=2)
 
+    def test_metronome_follows_denominator(self) -> None:
+        """x/8 的一拍是八分音符，节拍器要翻得比四分音符快一倍。"""
+        from dataclasses import replace as _replace
+
+        from midivis.model import TimeSignatureMap
+
+        ppq = self.song.ppq
+        song44 = _replace(self.song, timesigs=TimeSignatureMap.build(ppq, [(0, 4, 4)]))
+        song68 = _replace(self.song, timesigs=TimeSignatureMap.build(ppq, [(0, 6, 8)]))
+        quarter = 0.341                       # 176 BPM 下的一个四分音符
+        a = beat_position(compile_show(song44, Assignment(piano1=0)), quarter)
+        b = beat_position(compile_show(song68, Assignment(piano1=0)), quarter)
+        self.assertAlmostEqual(a, 1.0, places=2)
+        self.assertAlmostEqual(b, 2.0, places=2)     # 6/8 的拍是八分音符
+
 
 # --------------------------------------------------------------------------- #
 class TestRender(unittest.TestCase):
