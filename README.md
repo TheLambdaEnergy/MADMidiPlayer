@@ -172,17 +172,34 @@ tests/
 
 ## 打包发布（portable zip）
 
+只在 Windows 上验证过。先装打包工具（只是构建期依赖，不是运行时依赖）：
+
 ```powershell
-.\build.ps1        # 需要 .venv 里装了 pyinstaller（pip install pyinstaller）
+.venv\Scripts\python.exe -m pip install pyinstaller
+.\build.ps1
 ```
 
-产物 `dist\MADMidiPlayer-<版本>-win64.zip`（约 22 MB）：解压出来就是
-`MADMidiPlayer.exe` + `_internal\`（运行时与字体），**解压即用，不需要装 Python**。
+产物：
 
-- 配置写在 **exe 同级目录**：第一次运行会自动生成 `settings.ini` / `presets.ini`
-  （检测到没有就直接建，之后所有设置都在这里）；
+```
+dist\MADMidiPlayer-0.1.0-win64.zip      约 22 MB，上传到 Release 的就是它
+dist\MADMidiPlayer\MADMidiPlayer.exe
+dist\MADMidiPlayer\_internal\           运行时 + fonts\（随包字体）
+```
+
+zip 解压出来就是 `MADMidiPlayer.exe` + `_internal\`，**解压即用，不需要装 Python**。
+脚本做三件事：`--onedir` 打包、`--add-data fonts;fonts` 把随包字体塞进去、
+`Compress-Archive` 压缩（被文件锁挡住时会重试，最多 3 次）。
+
+**portable 布局**——所有可写的东西都在 exe 同级目录，不碰 `%APPDATA%`：
+
+- 第一次运行、检测到没有配置文件时，自动在 exe 旁生成 `settings.ini` 与
+  `presets.ini`；之后所有设置都写在这里（和源码运行时的仓库根目录一个道理）；
 - 曲子也放 exe 同级目录，启动器会列出那里的 `*.mid` / `*.midi`；
-- 所以别把它解压到 `Program Files` 这类只读目录，放到自己的文件夹即可。
+- 所以别解压到 `Program Files` 这类只读目录，放自己的文件夹就行。
+
+发布：在 GitHub 上 `Releases → Draft a new release`，tag 填 `v0.1.0`，
+把 `dist\MADMidiPlayer-0.1.0-win64.zip` 传上去即可。
 
 ## 版本管理
 
