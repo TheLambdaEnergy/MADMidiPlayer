@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import configparser
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -540,7 +541,18 @@ def _assignment_from_section(section) -> Assignment:
 
 
 def project_dir() -> Path:
-    """项目根目录（本包的上一级）。"""
+    """程序根目录——``settings.ini`` / ``presets.ini`` / 曲子都放这里。
+
+    * **源码运行**：本包的上一级（仓库根）。
+    * **打包运行**（PyInstaller）：**exe 所在目录**。
+
+    第二点很关键：冻结之后 ``__file__`` 指向包内部的 ``_internal``，而那里在
+    onefile 模式下是临时目录、退出即删，``settings.ini`` 每次启动都会重来一遍；
+    即使是 onedir，用户也不该去 ``_internal`` 里找配置。所以这里统一改成 exe 同级，
+    也就是 portable（解压即用）的布局。
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 

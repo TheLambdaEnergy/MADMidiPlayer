@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,23 @@ from midivis.show import Assignment, CompileError
 
 
 class TestConfig(unittest.TestCase):
+    def test_project_dir_uses_exe_when_frozen(self) -> None:
+        """打包运行时，配置与曲子都在 exe 同级目录（portable 布局）。"""
+        from unittest import mock
+
+        from midivis import config as config_module
+
+        exe = Path(r"C:\apps\MADMidiPlayer\MADMidiPlayer.exe")
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "executable", str(exe)):
+            self.assertEqual(config_module.project_dir(), exe.parent)
+
+    def test_project_dir_defaults_to_repo_root(self) -> None:
+        from midivis import config as config_module
+
+        expected = Path(__file__).resolve().parent.parent
+        self.assertEqual(config_module.project_dir(), expected)
+
     def test_example_file_matches_defaults(self) -> None:
         """仓库里的 settings.example.ini 必须和程序内置默认值一致。
 

@@ -16,3 +16,13 @@ presets.ini
 
 # 旧版 README 的本地存档，不进版本库
 README_OLD.md
+
+# 打包产物
+build/
+dist/
+*.spec
+
+# 曲子：除了测试用的 example.mid，其它 MIDI 都不进版本库
+*.mid
+*.midi
+!example.mid

@@ -170,6 +170,20 @@ tests/
 （`render/canvas.py: split_runs`）。
 
 
+## 打包发布（portable zip）
+
+```powershell
+.\build.ps1        # 需要 .venv 里装了 pyinstaller（pip install pyinstaller）
+```
+
+产物 `dist\MADMidiPlayer-<版本>-win64.zip`（约 22 MB）：解压出来就是
+`MADMidiPlayer.exe` + `_internal\`（运行时与字体），**解压即用，不需要装 Python**。
+
+- 配置写在 **exe 同级目录**：第一次运行会自动生成 `settings.ini` / `presets.ini`
+  （检测到没有就直接建，之后所有设置都在这里）；
+- 曲子也放 exe 同级目录，启动器会列出那里的 `*.mid` / `*.midi`；
+- 所以别把它解压到 `Program Files` 这类只读目录，放到自己的文件夹即可。
+
 ## 版本管理
 
 仓库：<https://github.com/TheLambdaEnergy/MADMidiPlayer>（分支 `main`）
