@@ -8,10 +8,11 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from midivis import launcher as launcher_module
 from midivis.config import Config, PresetStore
-from midivis.launcher import Launcher, SLOT_TO_LABEL
+from midivis.launcher import Launcher, SLOT_TO_LABEL, _midi_files
 from midivis.show import Assignment
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -86,6 +87,19 @@ class TestLauncher(unittest.TestCase):
     def test_title_field_fills_from_preset(self) -> None:
         """选了曲子就把存过的标题填进输入框。"""
         self.assertEqual(self.launcher.title_var.get(), "测试标题")
+
+    def test_midi_files_deduplicated(self) -> None:
+        """Windows 不区分大小写，*.mid 和 *.MID 是同一批文件，不能列两遍。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.mid", "b.MID", "c.midi", "d.txt", "e.Midi"):
+                Path(tmp, name).write_bytes(b"")
+            names = [p.name for p in _midi_files(Path(tmp))]
+            self.assertEqual(sorted(names), sorted(["a.mid", "b.MID", "c.midi", "e.Midi"]))
+
+    def test_file_list_has_no_duplicates(self) -> None:
+        names = list(self.launcher.file_list.get(0, "end"))
+        self.assertGreater(len(names), 0)
+        self.assertEqual(len(names), len(set(names)), names)
 
     def test_misc_labels_are_collected_per_track(self) -> None:
         """杂项两条轨道各填各的名字，不能互相覆盖（这是之前的 bug）。"""
