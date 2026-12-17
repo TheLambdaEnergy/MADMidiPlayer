@@ -13,3 +13,6 @@ launcher_error.log
 #   presets.ini   ← 复制 presets.example.ini
 settings.ini
 presets.ini
+
+# 旧版 README 的本地存档，不进版本库
+README_OLD.md
